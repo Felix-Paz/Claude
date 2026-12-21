@@ -69,7 +69,10 @@ const lg = (mm: number) => Math.log(1 + Math.min(mm, 110) / 1.4) / Math.log(1 + 
 export function VoteScale({ d }: { d: Day }) {
   const [ref, W] = useWidth<HTMLDivElement>(), [pick, set] = useState<string | null>(null), L = 40, R = 14, x = (mm: number) => (mm < 0.15 ? 18 : L + lg(mm) * (W - L - R)), rad = (b: Ballot) => 4 + Math.sqrt(b.w) * 24, placed: { b: Ballot; x: number; y: number; r: number }[] = [];
   if (W) for (const b of [...d.ballots].sort((p, q) => q.w - p.w)) { const r = rad(b), X = x(b.mm); let y = r; for (let k = 0; k < 60; k++) { const hit = placed.find((q) => Math.hypot(q.x - X, q.y - y) < q.r + r + 1.6); if (!hit) break; y = hit.y + Math.sqrt(Math.max(0, (hit.r + r + 1.8) ** 2 - (hit.x - X) ** 2)); } placed.push({ b, x: X, y, r }); }
-  const top = Math.max(70, ...placed.map((q) => q.y + q.r)) + 8, sel = d.ballots.find((b) => b.id === pick), s = sel && source(sel.id), wet = d.p >= 0.12;
+  const top = Math.max(70, ...placed.map((q) => q.y + q.r)) + 8;
+  /** The dots are packed tight, so a finger picks whichever is nearest. The keyboard picks the one in focus. */
+  const near = (e: MouseEvent, id: string) => { if (!e.detail) return id; const o = ref.current!.getBoundingClientRect(), X = e.clientX - o.left, Y = e.clientY - o.top; return placed.reduce((a, b) => (Math.hypot(b.x - X, top - b.y - Y) - b.r < Math.hypot(a.x - X, top - a.y - Y) - a.r ? b : a)).b.id; };
+  const sel = d.ballots.find((b) => b.id === pick), s = sel && source(sel.id), wet = d.p >= 0.12;
   return (
     <div class="votes" ref={ref}>
       <svg width={W} height={top + 48} role="img" aria-label={`Amounts forecast by ${d.ballots.length} sources`}>
@@ -78,7 +81,7 @@ export function VoteScale({ d }: { d: Day }) {
         {placed.map((q) => <circle key={q.b.id} class={cls(q.b.mm < 0.15 ? 'dry' : 'wet', pick === q.b.id && 'on')} cx={q.x} cy={top - q.y} r={q.r} />)}
         <text x={18} y={top + 26} text-anchor="middle">dry</text>{[1, 5, 10, 20, 40, 100].map((m) => <g key={m}><line x1={x(m)} x2={x(m)} y1={top + 6} y2={top + 11} class="base" /><text x={m === 100 ? W : x(m)} y={top + 26} text-anchor={m === 100 ? 'end' : 'middle'}>{m}{m === 100 ? ' mm' : ''}</text></g>)}
       </svg>
-      <div class="hits">{placed.map((q) => <button key={q.b.id} type="button" aria-label={`${q.b.name}, ${amt(q.b.mm)}, ${Math.round(q.b.w * 100)}% of the vote`} aria-pressed={pick === q.b.id} onClick={() => set(pick === q.b.id ? null : q.b.id)} onPointerEnter={(e) => e.pointerType === 'mouse' && set(q.b.id)} style={{ left: `${q.x - Math.max(q.r, 13)}px`, top: `${top - q.y - Math.max(q.r, 13)}px`, width: `${Math.max(q.r, 13) * 2}px`, height: `${Math.max(q.r, 13) * 2}px` }} />)}</div>
+      <div class="hits">{placed.map((q) => <button key={q.b.id} type="button" aria-label={`${q.b.name}, ${amt(q.b.mm)}, ${Math.round(q.b.w * 100)}% of the vote`} aria-pressed={pick === q.b.id} onClick={(e) => { const id = near(e, q.b.id); set(pick === id && !matchMedia('(hover: hover)').matches ? null : id); }} onPointerEnter={(e) => e.pointerType === 'mouse' && set(q.b.id)} style={{ left: `${q.x - Math.max(q.r, 13)}px`, top: `${top - q.y - Math.max(q.r, 13)}px`, width: `${Math.max(q.r, 13) * 2}px`, height: `${Math.max(q.r, 13) * 2}px` }} />)}</div>
       <p class="say" aria-live="polite">{sel ? <><b>{sel.name}</b> ({s?.who}) says {amt(sel.mm)}. It carries {Math.max(1, Math.round(sel.w * 100))}% of the vote.</> : wet ? <>Shaded: the likely range, {amount(d.mm0, d.mm1)}. Bigger dots have been right more often here, so they count for more.</> : <>Bigger dots have been right more often here, so they count for more.</>}</p>
     </div>
   );
