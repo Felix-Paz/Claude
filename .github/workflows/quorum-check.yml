@@ -1,0 +1,31 @@
+# Runs on pull requests: types, tests, a build, and one dry run of the collector.
+# The dry run keeps nothing and publishes nothing. It only proves the sources answer from GitHub.
+name: Quorum check
+on:
+  pull_request:
+    paths: ['quorum/**', '.github/workflows/quorum*.yml']
+permissions:
+  contents: read
+concurrency:
+  group: quorum-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: quorum
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: quorum/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - name: Dry run of the collector
+        run: npx tsx collector/collect.ts "$RUNNER_TEMP/state" public/data
+      - run: npm run build
