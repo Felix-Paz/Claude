@@ -8,11 +8,14 @@ import { lightFor, themeOf, type Theme } from '../scene/theme';
 import { contrast, hex } from '../scene/color';
 import { paintSky } from '../scene/sky';
 import type { Air, Stage } from '../scene/stage';
-import { forecast, pack, peek, place, places, placeId, skiPlace, still, tab, winter, inSeason, slopes, forecastFor } from './store';
-import { pct } from '../engine/brief';
+import { forecast, pack, peek, place, places, placeId, shownStretch, still, tab, winter, inSeason, slopes } from './store';
+import { cap, pct, snow, tempNum, tr } from '../engine/words';
+import { mainMonth } from '../engine/outlook';
 import { shownDay } from './shared';
 
 export const WIDE = '(min-width: 1000px) and (min-height: 560px)';
+/** How much of a phone's width a long word may take before the tower, the windmill or the peaks get in its way. */
+const ROOM: Partial<Record<Place['scene'], number>> = { city: 0.72, river: 0.66, pampa: 0.68, cape: 0.74, mountain: 0.84 };
 /** What the weather asks of the stage at a given hour. */
 export function airAt(p: Place, h: Hour, packs?: Record<Band, Pack> | null): Air {
   const s = sun((h.at + 1800) * 1000, p.lat, p.lon), wet = h.p >= 0.42, snowing = h.sky === 'snow';
@@ -37,13 +40,12 @@ function orbAt(p: Place, h: Hour, w: number, H: number, wide: boolean): Orb | nu
 /** Lit part of the moon, as seen from the south: a waxing moon is lit on the left. */
 const moonPath = (lit: number, age: number) => { const k = 1 - 2 * lit, wax = age < 180, s = wax ? 0 : 1, rx = Math.abs(k) * 50; return `M50 0A50 50 0 0 ${s} 50 100A${rx} 50 0 0 ${(k > 0) === wax ? 1 : 0} 50 0Z`; };
 
-const WORD: Record<string, string> = { days: 'Ten days' };
 export function bigWord(f: Forecast | null, h: Hour | null, wideOrb: boolean): string {
-  const t = tab.value; if (t === 'days') return WORD.days;
-  if (t === 'ahead') { const d = new Date(((f?.now ?? Date.now() / 1000) + 100 * 86400) * 1000); return 'To ' + d.toLocaleDateString('en', { month: 'long', timeZone: 'UTC' }); }
-  if (t === 'snow') { const m = slopes.value, w = winter.value; if (inSeason.value && m) return `${Math.round(m.days.slice(0, 3).reduce((s, d) => s + d.cm.mid, 0))} cm`; return w ? `${Math.round((w.expect / w.normal) * 100)}%` : ''; }
+  const t = tab.value; if (t === 'days') return tr('Ten days', 'Diez días');
+  if (t === 'ahead') { const s = shownStretch.value; return s ? cap(mainMonth(s)) : ''; }
+  if (t === 'snow') { const m = slopes.value, w = winter.value; if (inSeason.value && m) return snow(m.days.slice(0, 3).reduce((s, d) => s + d.cm.mid, 0)); return w ? `${Math.round((w.expect / w.normal) * 100)}%` : ''; }
   if (!f || !h) return ''; if (t === 'rain') { const d = shownDay(f); return `${pct(d === f.days[0] ? d.pLeft : d.p)}%`; }
-  return `${Math.round(h.t) === 0 ? 0 : Math.round(h.t)}`.replace('-', '−') + (wideOrb ? '' : '°');
+  return `${tempNum(h.t)}`.replace('-', '−') + (wideOrb ? '' : '°');
 }
 
 const measure = (() => { let el: HTMLSpanElement | null = null; const memo = new Map<string, number>(); return (s: string) => { const hit = memo.get(s); if (hit) return hit; el ??= Object.assign(document.body.appendChild(document.createElement('span')), { className: 'big ruler' }); el.textContent = s; const w = el.getBoundingClientRect().width / 100; if (document.fonts.check('800 20px Truculenta')) memo.set(s, w); return w; }; })();
@@ -52,8 +54,8 @@ let stage: Stage | null = null; export const theStage = () => stage;
 export function Poster({ height, wide }: { height: number; wide: boolean }) {
   const box = useRef<HTMLDivElement>(null), gl = useRef<HTMLCanvasElement>(null), a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null), front = useRef(0), painted = useRef(''), set = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0), [fonts, setFonts] = useState(false), [ready, setReady] = useState(false);
-  const p = tab.value === 'snow' ? skiPlace.value : place.value, f = tab.value === 'snow' ? forecastFor(p) : forecast.value, i = peek.value ?? f?.nowIndex ?? 0, h = f?.hours[i] ?? null;
-  const shift = wide ? 0 : ({ now: 0.055, rain: 0.055, days: 0.215, ahead: 0.215, snow: 0.055 } as const)[tab.value];
+  const p = place.value, f = forecast.value, i = peek.value ?? f?.nowIndex ?? 0, h = f?.hours[i] ?? null;
+  const shift = wide ? 0 : ({ now: 0.055, rain: 0.055, days: 0.215, ahead: 0.215, snow: 0.055 } as const)[tab.value] - (p.scene === 'mountain' && (tab.value === 'days' || tab.value === 'ahead') ? 0.045 : 0), words = tab.value === 'days' || tab.value === 'ahead';
   const theme = useMemo(() => (h ? themeAt(p, h) : themeOf(p.scene, 'day')), [h, p]), orb = h && w ? orbAt(p, h, w, height, wide) : null;
   useEffect(() => { const o = new ResizeObserver(() => setW(box.current!.clientWidth)); o.observe(box.current!); void document.fonts.load('800 100px Truculenta').then(() => setFonts(true)); return () => o.disconnect(); }, []);
   useEffect(() => wear(theme), [theme]);
@@ -77,13 +79,13 @@ export function Poster({ height, wide }: { height: number; wide: boolean }) {
   // Lean with the pointer; swipe across to the next place.
   useEffect(() => {
     const el = box.current!; let x0 = 0, y0 = 0, down = false; const mv = (e: PointerEvent) => stage?.lean((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1);
-    const pd = (e: PointerEvent) => { x0 = e.clientX; y0 = e.clientY; down = e.pointerType !== 'mouse'; }, pu = (e: PointerEvent) => { if (!down) return; down = false; const dx = e.clientX - x0; if (Math.abs(dx) > 56 && Math.abs(dx) > 1.7 * Math.abs(e.clientY - y0) && tab.value !== 'snow') { const l = places.value, k = l.findIndex((q) => q.id === placeId.value); placeId.value = l[(k + (dx < 0 ? 1 : -1) + l.length) % l.length].id; } };
+    const pd = (e: PointerEvent) => { x0 = e.clientX; y0 = e.clientY; down = e.pointerType !== 'mouse'; }, pu = (e: PointerEvent) => { if (!down) return; down = false; const dx = e.clientX - x0; if (Math.abs(dx) > 56 && Math.abs(dx) > 1.7 * Math.abs(e.clientY - y0) ) { const l = places.value, k = l.findIndex((q) => q.id === placeId.value); placeId.value = l[(k + (dx < 0 ? 1 : -1) + l.length) % l.length].id; } };
     el.addEventListener('pointermove', mv); el.addEventListener('pointerdown', pd); el.addEventListener('pointerup', pu); return () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerdown', pd); el.removeEventListener('pointerup', pu); };
   }, []);
   // Out of sight, out of work.
   useEffect(() => { if (!ready) return; const o = new IntersectionObserver(([e]) => stage?.play(e.isIntersecting && !still.value)); o.observe(box.current!); const v = () => stage?.play(!document.hidden && !still.value); document.addEventListener('visibilitychange', v); return () => { o.disconnect(); document.removeEventListener('visibilitychange', v); }; }, [ready]);
 
-  const word = bigWord(f, h, !!orb && orb.y < height * 0.3 && tab.value === 'now'), k = fonts && word ? measure(word) : 0, room = height * (0.485 - shift) - (wide ? 70 : 74), size = k ? Math.min(room / 0.7, ((orb && tab.value === 'now' && orb.y < height * 0.3 ? 0.74 : 0.915) * (wide ? Math.min(w, height * 0.98) : w)) / k) : 0;
+  const word = bigWord(f, h, !!orb && orb.y < height * 0.3 && tab.value === 'now'), k = fonts && word ? measure(word) : 0, room = height * (0.485 - shift) - (wide ? 70 : words ? 62 : 74), size = k ? Math.min(room / 0.7, ((orb && tab.value === 'now' && orb.y < height * 0.3 ? 0.74 : 0.915) * (wide ? Math.min(w, height * 0.98) : w) * (words ? (wide ? (p.scene === 'mountain' ? 0.84 : p.scene === 'city' ? 0.74 : 1) : ROOM[p.scene] ?? 1) : 1)) / k) : 0;
   // A short word floats up until only its feet are behind the landscape.
   const lift = Math.max(0, Math.min(room - size * 0.7, height * 0.115 + (shift > 0.1 ? height * 0.02 : 0)));
   return (
@@ -91,7 +93,7 @@ export function Poster({ height, wide }: { height: number; wide: boolean }) {
       <div class="set" ref={set} style={{ height: `${height}px`, transform: `translateY(${-shift * height}px)` }}>
         <canvas class="sky" ref={a} /><canvas class="sky" ref={b} />
         {orb && <svg class="orb" viewBox="0 0 100 100" style={{ width: `${orb.r * 2}px`, transform: `translate(${orb.x - orb.r}px, ${orb.y - orb.r}px)` }}>{orb.moon ? <><circle cx={50} cy={50} r={50} fill={theme.sky[1]} opacity={0.55} /><path d={moonPath(orb.moon.lit, orb.moon.age)} fill={theme.disc} /></> : <circle cx={50} cy={50} r={50} fill={theme.disc} />}</svg>}
-        <div class="big" key={p.id + tab.value} style={{ fontSize: `${size}px`, bottom: `${height * 0.515 - size * 0.112 + lift}px`, color: theme.num, visibility: size ? 'visible' : 'hidden', opacity: tab.value === 'now' || tab.value === 'rain' || tab.value === 'snow' ? 1 : 0.94 }}>{word}</div>
+        <div class="big" key={p.id + tab.value} style={{ fontSize: `${size}px`, textAlign: words && !wide ? 'left' : 'center', paddingLeft: words && !wide ? (p.scene === 'city' ? '14%' : '18px') : 0, bottom: `${height * 0.515 - size * 0.112 + lift}px`, color: theme.num, visibility: size ? 'visible' : 'hidden', opacity: tab.value === 'now' || tab.value === 'rain' || tab.value === 'snow' ? 1 : 0.94 }}>{word}</div>
         <canvas class="stage" ref={gl} style={{ height: `${wide ? 100 : 69}%` }} />
       </div>
     </div>

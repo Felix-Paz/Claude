@@ -37,8 +37,8 @@ export async function longRange(p: Spot, fetcher: typeof fetch = fetch): Promise
 }
 
 export interface Found { name: string; region: string; lat: number; lon: number; elev: number; tz: string }
-export async function search(name: string, signal?: AbortSignal): Promise<Found[]> {
-  const r = await fetch(`${GEO}?${q({ name, count: 8, language: 'en' })}`, { signal }); if (!r.ok) throw new Error('Search is not answering.');
+export async function search(name: string, signal?: AbortSignal, language = 'en'): Promise<Found[]> {
+  const r = await fetch(`${GEO}?${q({ name, count: 8, language })}`, { signal }); if (!r.ok) throw new Error('Search is not answering.');
   const j = (await r.json()) as { results?: { name: string; admin1?: string; country?: string; latitude: number; longitude: number; elevation?: number; timezone?: string }[] };
   return (j.results ?? []).map((x) => ({ name: x.name, region: [x.admin1, x.country].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i && v !== x.name).join(', '), lat: Math.round(x.latitude * 100) / 100, lon: Math.round(x.longitude * 100) / 100, elev: x.elevation ?? 0, tz: x.timezone ?? 'auto' }));
 }

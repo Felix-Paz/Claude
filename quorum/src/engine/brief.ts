@@ -1,71 +1,67 @@
 /** Turns numbers into the two or three sentences you'd want from a friend who had read all the forecasts. */
 import type { Day, Forecast, Hour, Window } from './fuse';
+import { amount, cap, compass, dateWord, deg, degrees, gusts, hourOf, join, pct, rain, tr, weekday, when } from './words';
 
-export const pct = (p: number) => Math.round(Math.min(0.97, Math.max(0.02, p)) * 20) * 5;
-export const deg = (t: number) => `${Math.round(t) === 0 ? 0 : Math.round(t)}°`;
-export const clock = (at: number, utc: number) => { const m = Math.round((((at + utc) % 86400) + 86400) % 86400 / 60), h = Math.floor(m / 60) % 24; return `${String(h).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export const weekday = (date: string, short = false) => { const w = WD[new Date(date + 'T12:00Z').getUTCDay()]; return short ? w.slice(0, 3) : w; };
-export const dateWord = (date: string, short = false) => { const d = new Date(date + 'T12:00Z'), m = MO[d.getUTCMonth()]; return `${d.getUTCDate()} ${short ? m.slice(0, 3) : m}`; };
-export const compass = (d: number) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(d / 45) % 8];
-
-/** 4.2–51 mm reads better as 5–50. */
-export const nice = (x: number) => (x < 1 ? Math.round(x * 2) / 2 : x < 10 ? Math.round(x) : x < 30 ? Math.round(x / 2) * 2 : Math.round(x / 5) * 5);
-export function amount(a: number, b: number): string {
-  if (b < 1.3) return 'under 1 mm';
-  const x = nice(a), y = nice(b);
-  return x < 1 ? `up to ${y} mm` : x === y ? `about ${y} mm` : `${x} to ${y} mm`;
-}
 /** "Two sources see far more, around 70 mm." */
-const NUM = ['No', 'One', 'Two', 'Three', 'Four'], tailLine = (t: { n: number; mm: number } | null) => (t ? [`${NUM[t.n] ?? t.n} source${t.n === 1 ? ' sees' : 's see'} far more, around ${nice(t.mm)} mm.`] : []);
+const tailLine = (t: { n: number; mm: number } | null): string[] => (t ? [tr(`${['No', 'One', 'Two', 'Three', 'Four'][t.n] ?? t.n} source${t.n === 1 ? ' sees' : 's see'} far more, around ${rain(t.mm)}.`, `${['Ninguna', 'Una', 'Dos', 'Tres', 'Cuatro'][t.n] ?? t.n} ${t.n === 1 ? 'fuente ve' : 'fuentes ven'} mucho más, cerca de ${rain(t.mm)}.`)] : []);
 const an = (n: number) => (String(n)[0] === '8' || n === 11 || n === 18 ? 'an' : 'a');
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const chanceOf = (p: number, what: string, article = true) => tr(`${article ? an(pct(p)) + ' ' : ''}${pct(p)}% chance of ${what}`, `${pct(p)}% de probabilidad de ${what}`);
+const about = (t: string) => join(tr(`about ${t}`, `cerca de ${t}`));
 
-/** "around 20:00", "midnight", "noon". */
-function when(at: number, utc: number) { const c = clock(at, utc); return c === '00:00' ? 'midnight' : c === '12:00' ? 'noon' : c; }
 export function span(w: Window, utc: number, now = 0, on = false, off = false): string {
-  const len = (w.to - w.from) / 3600, h0 = Number(clock(w.from, utc).slice(0, 2)), h1 = Number(clock(w.to, utc).slice(0, 2)) || 24;
-  if (w.from <= now + 1800) return len >= 20 ? 'through the day' : `until about ${when(w.to, utc)}`;
-  if (len >= 20) return 'most of the day';
-  if (on) return `carrying on until about ${when(w.to, utc)}`;
-  if (off) return `from about ${when(w.from, utc)} into the next morning`;
-  if (h0 === 0 && h1 <= 9) return `overnight, until about ${when(w.to, utc)}`;
-  if (len <= 2) return `around ${when(w.peak, utc)}`;
-  return `from about ${when(w.from, utc)} until ${when(w.to, utc)}`;
+  const len = (w.to - w.from) / 3600, h0 = hourOf(w.from, utc), h1 = hourOf(w.to, utc) || 24, a = when(w.from, utc), b = when(w.to, utc);
+  if (w.from <= now + 1800) return len >= 20 ? tr('through the day', 'durante todo el día') : `${tr('until', 'hasta')} ${about(b)}`;
+  if (len >= 20) return tr('most of the day', 'casi todo el día');
+  if (on) return `${tr('carrying on until', 'que sigue hasta')} ${about(b)}`;
+  if (off) return tr(`from ${about(a)} into the next morning`, `desde ${about(a)} hasta la mañana siguiente`);
+  if (h0 === 0 && h1 <= 9) return `${tr('overnight, until', 'de madrugada, hasta')} ${about(b)}`;
+  if (len <= 2) return join(tr(`around ${when(w.peak, utc)}`, `cerca de ${when(w.peak, utc)}`));
+  return tr(`from ${about(a)} until ${b}`, `desde ${about(a)} hasta ${b}`);
 }
 
 type Kind = 'storms' | 'heavy rain' | 'rain' | 'drizzle' | 'snow';
 const kindOf = (w: { storm: number; mm0: number; mm1: number; snow: boolean | number }): Kind => (w.snow && (w.snow === true || w.snow >= 1) ? 'snow' : w.storm >= 0.3 ? 'storms' : w.mm1 >= 25 ? 'heavy rain' : w.mm1 < 1.6 ? 'drizzle' : 'rain');
-const isAre = (k: Kind) => (k === 'storms' ? 'are' : 'is');
+const KIND: Record<Kind, string> = { storms: 'tormentas', 'heavy rain': 'lluvia fuerte', rain: 'lluvia', drizzle: 'llovizna', snow: 'nieve' }, name = (k: Kind) => tr(k as string, KIND[k]), many = (k: Kind) => k === 'storms';
+const possible = (k: Kind, t: string) => tr(`${cap(k)} possible ${t}`, `${many(k) ? 'Posibles' : 'Posible'} ${KIND[k]} ${t}`);
 
 export type Verdict = 'Yes' | 'Very likely' | 'Probably' | 'Maybe' | 'Unlikely' | 'Barely' | 'No';
 /** `real` is the chance of a millimetre or more. Likely drops with little behind them get their own word. */
 export const verdict = (p: number, real = p): Verdict => (p >= 0.4 && real < 0.28 ? 'Barely' : p >= 0.93 ? 'Yes' : p >= 0.78 ? 'Very likely' : p >= 0.58 ? 'Probably' : p >= 0.32 ? 'Maybe' : p >= 0.12 ? 'Unlikely' : 'No');
+/** The answer as a headline of its own: "Very likely tomorrow", "Not on Thursday". `ahead` counts days from today. */
+export function verdictTitle(v: Verdict, date: string, ahead: number): string {
+  const wd = weekday(date), en = ahead === 0 ? 'today' : ahead === 1 ? 'tomorrow' : `on ${wd}`, es = ahead === 0 ? 'hoy' : ahead === 1 ? 'mañana' : `el ${wd}`;
+  return v === 'No' ? tr(`Not ${en}`, `${cap(es)} no`) : v === 'Yes' ? tr(`Rain ${en}`, `${cap(es)} llueve`) : v === 'Barely' ? tr(`Barely any ${en}`, `${cap(es)}, apenas unas gotas`) : `${verdictWord(v)} ${tr(en, es)}`;
+}
+export const verdictWord = (v: Verdict): string => tr(v as string, ({ Yes: 'Sí', 'Very likely': 'Muy probable', Probably: 'Probable', Maybe: 'Puede ser', Unlikely: 'Poco probable', Barely: 'Apenas', No: 'No' } as Record<Verdict, string>)[v]);
 
 const count = (d: Day) => ({ yes: d.ballots.filter((b) => b.says >= 0.5).length, n: d.ballots.length });
-export function voteLine(d: Day): string {
+export function voteLine(d: Day, p = d.p): string {
   const { yes, n } = count(d); if (n < 2) return '';
-  return yes === 0 ? `None of the ${n} sources has rain.` : yes === n ? `All ${n} sources have rain.` : `${yes} of ${n} sources have rain.`;
+  if (yes >= n * 0.4 && p < 0.2) return tr(`${yes} of ${n} sources have a few drops, which rarely come to anything here.`, `${yes} de ${n} fuentes ven unas gotas, que acá casi nunca se concretan.`); // corrected for what each one usually gets wrong
+  return yes === 0 ? tr(`None of the ${n} sources has rain.`, `Ninguna de las ${n} fuentes ve lluvia.`) : yes === n ? tr(`All ${n} sources have rain.`, `Las ${n} fuentes ven lluvia.`) : tr(`${yes} of ${n} sources ${yes === 1 ? 'has' : 'have'} rain.`, `${yes} de ${n} fuentes ${yes === 1 ? 've' : 'ven'} lluvia.`);
 }
 
-const skyWord = (c: number) => (c < 18 ? 'clear' : c < 40 ? 'mostly clear' : c < 65 ? 'partly cloudy' : c < 85 ? 'mostly cloudy' : 'overcast');
-export function windWord(w: number, g: number): string | null { return g >= 90 ? 'Violent' : g >= 70 ? 'Very strong' : g >= 50 ? 'Strong' : g >= 38 || w >= 24 ? 'Fresh' : null; }
+const skyWord = (c: number) => tr(['clear', 'mostly clear', 'partly cloudy', 'mostly cloudy', 'overcast'], ['despejado', 'casi despejado', 'algo nublado', 'bastante nublado', 'nublado'])[c < 18 ? 0 : c < 40 ? 1 : c < 65 ? 2 : c < 85 ? 3 : 4];
+export function windWord(w: number, g: number): string | null { const i = g >= 90 ? 0 : g >= 70 ? 1 : g >= 50 ? 2 : g >= 38 || w >= 24 ? 3 : -1; return i < 0 ? null : tr(['Violent', 'Very strong', 'Strong', 'Fresh'], ['violento', 'muy fuerte', 'fuerte', 'moderado'])[i]; }
+/** "Strong west wind, gusts to 65 km/h around 19:00." */
+export const windLine = (word: string, from: number, g: number, tail = '') => tr(`${word} ${compass(from)} wind, gusts to ${gusts(g)}${tail}.`, `Viento ${word} del ${compass(from)}, con ráfagas de ${gusts(g)}${tail}.`);
 
 /** Did this window start the day before, or run into the day after? */
 function carry(f: Forecast, d: Day, w: Window): [boolean, boolean] {
   const i = f.days.indexOf(d), before = f.days[i - 1]?.windows.at(-1), after = f.days[i + 1]?.windows[0];
   return [w.from === d.at && !!before && before.to >= d.at && d.at > f.now, w.to >= d.at + 86400 && !!after && after.from <= d.at + 90000];
 }
+const onAndOff = (range: string) => tr(`Rain on and off, no clear hour for it yet, ${range}.`, `Lluvia por momentos, todavía sin una hora clara, ${range}.`), open = () => tr('Timing is still open.', 'El horario todavía no está claro.'), drops = () => tr('a few drops', 'unas gotas');
 export interface Answer { verdict: Verdict; p: number; line: string; range: string | null; window: Window | null }
 /** Will it rain, for one day. `now` set means only what is left of it. */
 export function rainAnswer(f: Forecast, d: Day, now?: number): Answer {
   const u = f.where.utc, p = now ? d.pLeft : d.p, ws = d.windows.filter((w) => !now || w.to > now), w = ws.length ? ws.reduce((a, b) => (b.p > a.p ? b : a)) : null, v = verdict(p, now ? d.p1 * (d.pLeft / Math.max(0.01, d.p)) : d.p1);
   const range = p < 0.12 ? null : amount(d.mm0, d.mm1); // the whole day's range, so every screen quotes the same one
-  if (p < 0.12) return { verdict: v, p, line: 'Dry.', range, window: null };
-  if (!w) return { verdict: v, p, range, window: null, line: p < 0.32 ? `If any falls, ${range}.` : p >= 0.78 ? `On and off, ${range}. No clear hour for it yet.` : `${cap(range!)} if it does. Timing is still open.` };
-  const k = kindOf(w), other = ws.filter((x) => x !== w && x.p >= 0.35)[0];
-  const main = `${cap(k)} ${span(w, u, now, ...carry(f, d, w))}`;
-  return { verdict: v, p, range, window: w, line: other ? `${main}. Another chance ${span(other, u, now)}. ${[`${cap(range!)} in all.`, ...tailLine(d.tail)].join(' ')}` : `${[`${main}, ${range}.`, ...tailLine(d.tail)].join(' ')}` };
+  if (p < 0.12) return { verdict: v, p, line: tr('Dry.', 'Seco.'), range, window: null };
+  if (!w) return { verdict: v, p, range, window: null, line: p < 0.32 ? tr(`If any falls, ${range}.`, `Si llueve, ${range}.`) : p >= 0.78 ? tr(`On and off, ${range}. No clear hour for it yet.`, `Por momentos, ${range}. Todavía sin una hora clara.`) : `${tr(`${cap(range!)} if it does.`, `Si llueve, ${range}.`)} ${open()}` };
+  const k = kindOf(w), other = ws.filter((x) => x !== w && x.p >= 0.35)[0], whole = (now && spells(f).find((x) => x.from <= w.from && x.to >= w.to)) || w; // the same end time as the headline, even past midnight
+  const main = `${cap(name(k))} ${now ? span({ ...w, to: whole.to }, u, now) : span(w, u, now, ...carry(f, d, w))}`;
+  return { verdict: v, p, range, window: w, line: other ? [`${main}.`, tr(`Another chance ${span(other, u, now)}.`, `Otra posibilidad ${span(other, u, now)}.`), tr(`${cap(range!)} in all.`, `En total, ${range}.`), ...tailLine(d.tail)].join(' ') : [`${main}, ${range}.`, ...tailLine(d.tail)].join(' ') };
 }
 
 /** Rain does not stop at midnight just because the calendar does: join windows that touch. */
@@ -84,82 +80,78 @@ export function nextRain(f: Forecast): { day: Day; w: Window } | null {
   return { w, day: f.days.find((d) => w.from >= d.at && w.from < d.at + 86400) ?? f.days[0] };
 }
 const rel = (f: Forecast, at: number): string => {
-  const u = f.where.utc, d = Math.floor((at + u) / 86400) - Math.floor((f.now + u) / 86400), h = Math.floor((((at + u) % 86400) + 86400) % 86400 / 3600), part = h < 6 ? 'night' : h < 12 ? 'morning' : h < 19 ? 'afternoon' : 'night';
-  const nowH = Math.floor((((f.now + u) % 86400) + 86400) % 86400 / 3600);
-  if (d === 0) return h < 6 ? 'before dawn' : h < 12 ? 'this morning' : h < 19 ? 'this afternoon' : 'tonight';
-  if (d === 1) return h < 6 ? (nowH >= 18 ? 'overnight' : 'early tomorrow') : `tomorrow ${part}`;
-  const date = new Date((at + u) * 1000).toISOString().slice(0, 10);
-  return h < 6 ? `early ${weekday(date)}` : `${weekday(date)} ${part}`;
+  const u = f.where.utc, d = Math.floor((at + u) / 86400) - Math.floor((f.now + u) / 86400), h = hourOf(at, u), i = h < 6 ? 0 : h < 12 ? 1 : h < 19 ? 2 : 3, part = tr(['', 'morning', 'afternoon', 'night'], ['', 'a la mañana', 'a la tarde', 'a la noche'])[i];
+  if (d === 0) return tr(['before dawn', 'this morning', 'this afternoon', 'tonight'], ['antes del amanecer', 'esta mañana', 'esta tarde', 'esta noche'])[i];
+  if (d === 1) return i ? tr(`tomorrow ${part}`, `mañana ${part}`) : hourOf(f.now, u) >= 18 ? tr('overnight', 'de madrugada') : tr('early tomorrow', 'mañana de madrugada');
+  const day = weekday(new Date((at + u) * 1000).toISOString()); return i ? tr(`${day} ${part}`, `el ${day} ${part}`) : tr(`early ${day}`, `el ${day} de madrugada`);
 };
 
 /** For a dry day: when the next rain is due, so "No" still tells you something. */
 export function nextLine(f: Forecast): string {
-  const n = nextRain(f); if (!n) return `Nothing likely in the next ${Math.min(10, f.days.length)} days.`; const u = f.where.utc, days = Math.floor((n.w.from + u) / 86400) - Math.floor((f.now + u) / 86400);
-  return `Next: ${kindOf(n.w)} ${days <= 6 ? rel(f, n.w.from) : `around ${dateWord(n.day.date)}`}, ${pct(n.day.p)}% chance.`;
+  const n = nextRain(f), max = Math.min(10, f.days.length); if (!n) return tr(`Nothing likely in the next ${max} days.`, `Nada probable en los próximos ${max} días.`); const u = f.where.utc, days = Math.floor((n.w.from + u) / 86400) - Math.floor((f.now + u) / 86400), t = days <= 6 ? rel(f, n.w.from) : tr(`around ${dateWord(n.day.date)}`, `cerca del ${dateWord(n.day.date)}`);
+  return tr(`Next: ${kindOf(n.w)} ${t}, ${pct(n.day.p)}% chance.`, `Lo próximo: ${name(kindOf(n.w))} ${t}, ${pct(n.day.p)}% de probabilidad.`);
 }
 
 /** The big line on the front page. Few words. */
 export function headline(f: Forecast): string {
-  const h = f.hours[f.nowIndex], n = nextRain(f), wet = h.p >= 0.5;
-  if (wet) { const w = spells(f).find((x) => x.from <= f.now + 3600 && x.to > f.now), k = w ? kindOf(w) : h.storm > 0.35 ? 'storms' : 'rain'; return w ? `${cap(k)} until about ${when(w.to, f.where.utc)}` : `${cap(k)} now`; }
+  const h = f.hours[f.nowIndex], n = nextRain(f), u = f.where.utc, till = (t: string) => `${tr('until', 'hasta')} ${t}`;
+  if (h.p >= 0.5) { const w = spells(f).find((x) => x.from <= f.now + 3600 && x.to > f.now), k = w ? kindOf(w) : h.storm > 0.35 ? 'storms' : 'rain'; return `${cap(name(k))} ${w ? till(about(when(w.to, u))) : tr('now', 'ahora')}`; }
   const on = h.p >= 0.25 ? spells(f).find((x) => x.from <= f.now && x.to > f.now + 1800 && x.p >= 0.5) : null;
-  if (on) return `${cap(kindOf(on))} on and off until ${when(on.to, f.where.utc)}`;
+  if (on) return `${cap(name(kindOf(on)))} ${tr('on and off', 'por momentos')} ${till(when(on.to, u))}`;
   const soon = n && n.w.from - f.now < 30 * 3600 ? n : null;
-  if (soon && soon.w.from <= f.now) return `${cap(kindOf(soon.w))} possible until ${when(soon.w.to, f.where.utc)}`;
-  if (soon) { const k = kindOf(soon.w); return Math.max(soon.w.p, soon.day === f.days[0] ? soon.day.pLeft : soon.day.p) < 0.7 ? `${cap(k === 'storms' ? 'storms' : k)} possible ${rel(f, soon.w.from)}` : `${cap(k)} ${rel(f, soon.w.from)}`; }
-  if (h.g >= 65) return 'Dry, with a lot of wind';
-  if (h.feels >= 35) return 'Dry and very hot';
-  if (!n) return 'Dry as far as we can see';
-  const u = f.where.utc, away = Math.floor((n.w.from + u) / 86400) - Math.floor((f.now + u) / 86400);
-  return away <= 1 ? 'Dry until tomorrow night' : `Dry until ${weekday(n.day.date)}`;
+  if (soon && soon.w.from <= f.now) return possible(kindOf(soon.w), till(when(soon.w.to, u)));
+  if (soon) { const k = kindOf(soon.w), t = rel(f, soon.w.from); return Math.max(soon.w.p, soon.day === f.days[0] ? soon.day.pLeft : soon.day.p) < 0.7 ? possible(k, t) : `${cap(name(k))} ${t}`; }
+  if (h.g >= 65) return tr('Dry, with a lot of wind', 'Seco y con mucho viento');
+  if (h.feels >= 35) return tr('Dry and very hot', 'Seco y muy caluroso');
+  if (!n) return tr('Dry as far as we can see', 'Seco hasta donde alcanza la vista');
+  const away = Math.floor((n.w.from + u) / 86400) - Math.floor((f.now + u) / 86400);
+  return away <= 1 ? tr('Dry until tomorrow night', 'Seco hasta mañana a la noche') : tr(`Dry until ${weekday(n.day.date)}`, `Seco hasta el ${weekday(n.day.date)}`);
 }
 
 /** What is left of today, in a few sentences. */
 export function restOfDay(f: Forecast): string {
   const u = f.where.utc, i = f.nowIndex, lh = f.hours[i].lh, today = f.days.find((d) => d.at <= f.now && d.at + 86400 > f.now) ?? f.days[0];
-  const late = lh >= 20, end = late ? i + 11 : today.hours[1], hs = f.hours.slice(i, Math.max(end, i + 4)), out: string[] = [];
+  const late = lh >= 18, // from the evening on, what matters is the night
+    end = late ? i + 11 : today.hours[1], hs = f.hours.slice(i, Math.max(end, i + 4)), out: string[] = [];
   const ws = spells(f).filter((w) => w.to > f.now + 1800 && w.from <= f.hours[Math.min(end, f.hours.length) - 1].at).sort((a, b) => a.from - b.from);
-  const best = ws.length ? ws.reduce((a, b) => (b.p > a.p ? b : a)) : null, p = late ? (best?.p ?? 0) : today.pLeft;
+  const best = ws.length ? ws.reduce((a, b) => (b.p > a.p ? b : a)) : null, p = late ? (best?.p ?? 0) : today.pLeft, few = today.mm1 < 1.6;
   if (best && best.p >= 0.3) {
-    const k = kindOf(best), started = best.from <= f.now + 1800, dryH = (best.from - f.now) / 3600, mine = !late && best.from < today.at + 86400, q = mine ? today.pLeft : best.p, past = mine && best.to > today.at + 86400 + 3600;
-    const before = !started && dryH >= 2 ? `Dry until about ${when(best.from, u)}, then ` : '';
-    const chance = q >= 0.93 ? '' : `${an(pct(q))} ${pct(q)}% chance of `;
-    const body = started ? `${q < 0.7 ? chance : ''}${k} ${span(best, u, f.now)}` : `${before}${before ? '' : ''}${chance}${k}${before ? (best.to - best.from > 72e2 ? ` until ${when(best.to, u)}` : '') : ` ${span(best, u, f.now)}`}`;
-    out.push(`${cap(body)}, ${mine ? amount(today.mm0, today.mm1) : amount(best.mm0, best.mm1)}${past ? ' by midnight' : ''}.`, ...tailLine(mine ? today.tail : best.tail));
-    if (k === 'storms') { const g = Math.max(...f.hours.filter((x) => x.at >= best.from - 3600 && x.at <= best.to).map((x) => x.g)); out.push(g >= 45 ? `Gusts near ${nice(g)} km/h when they arrive.` : 'Expect it to come in bursts, with gaps between.'); }
-  } else if (p >= 0.78 && today.mm1 >= 1.6) out.push(`Rain on and off, no clear hour for it yet, ${amount(today.mm0, today.mm1)}.`, ...tailLine(today.tail));
-  else if (p >= 0.3) out.push(`${cap(an(pct(p)))} ${pct(p)}% chance of ${today.mm1 < 1.6 ? 'a few drops' : `rain, ${amount(today.mm0, today.mm1)}`}. Timing is still open.`, ...tailLine(today.tail));
-  else out.push(p < 0.1 ? `Dry for the rest of the ${late ? 'night' : 'day'}.` : `Most likely dry. ${pct(p)}% chance of ${today.mm1 < 1.6 ? 'a few drops' : 'a shower'}.`);
+    const k = kindOf(best), started = best.from <= f.now + 1800, wait = !started && (best.from - f.now) / 3600 >= 2, mine = !late && best.from < today.at + 86400, q = mine ? today.pLeft : best.p, past = mine && best.to > today.at + 86400 + 3600;
+    const what = q >= 0.93 || (started && q >= 0.7) ? name(k) : chanceOf(q, name(k));
+    const body = wait ? `${tr('Dry until', 'Seco hasta')} ${about(when(best.from, u))}, ${tr('then', 'después')} ${what}${best.to - best.from > 72e2 ? ` ${tr('until', 'hasta')} ${when(best.to, u)}` : ''}` : `${what} ${span(best, u, f.now)}`;
+    out.push(`${cap(body)}, ${mine ? amount(today.mm0, today.mm1) : amount(best.mm0, best.mm1)}${past ? tr(' by midnight', ' antes de medianoche') : ''}.`, ...tailLine(mine ? today.tail : best.tail));
+    if (k === 'storms') { const g = Math.max(...f.hours.filter((x) => x.at >= best.from - 3600 && x.at <= best.to).map((x) => x.g)); out.push(g >= 45 ? tr(`Gusts near ${gusts(g)} when they arrive.`, `Ráfagas de unos ${gusts(g)} cuando lleguen.`) : tr('Expect it to come in bursts, with gaps between.', 'Va a venir de a ratos, con pausas.')); }
+  } else if (p >= 0.78 && !few) out.push(onAndOff(amount(today.mm0, today.mm1)), ...tailLine(today.tail));
+  else if (p >= 0.3) out.push(`${cap(chanceOf(p, few ? drops() : `${tr('rain', 'lluvia')}, ${amount(today.mm0, today.mm1)}`))}. ${open()}`, ...tailLine(today.tail));
+  else out.push(p < 0.1 ? (late ? tr('Dry for the rest of the night.', 'Seco el resto de la noche.') : tr('Dry for the rest of the day.', 'Seco el resto del día.')) : `${tr('Most likely dry.', 'Lo más probable es que no llueva.')} ${chanceOf(p, few ? drops() : tr('a shower', 'un chaparrón'), false)}.`);
   const T = hs.map((x) => x.t), max = Math.max(...T), min = Math.min(...T), F = Math.max(...hs.map((x) => x.feels)), Fmin = Math.min(...hs.map((x) => x.feels));
-  if (!late && max - hs[0].t >= 1.5) out.push(`Up to ${deg(max)} by ${when(hs[T.indexOf(max)].at, u)}${F - max >= 2.5 ? `, feeling like ${deg(F)}` : ''}, then ${deg(min)} by midnight.`);
-  else if (late) out.push(`Down to ${deg(min)} by dawn${min - Fmin >= 3 ? `, ${deg(Fmin)} in the wind` : ''}.`);
-  else out.push(`${hs[0].feels - hs[0].t >= 2.5 ? `Feels like ${deg(hs[0].feels)} now. ` : ''}Cooling to ${deg(T.at(-1)!)} by midnight.`);
+  if (!late && max - hs[0].t >= 1.5) { const t = when(hs[T.indexOf(max)].at, u); out.push(join(tr(`Up to ${deg(max)} by ${t}${F - max >= 2.5 ? `, feeling like ${deg(F)}` : ''}, then ${deg(min)} by midnight.`, `Sube a ${deg(max)} hacia ${t}${F - max >= 2.5 ? `, con sensación de ${deg(F)}` : ''}, y baja a ${deg(min)} a medianoche.`))); }
+  else if (late) out.push(tr(`Down to ${deg(min)} by dawn${min - Fmin >= 3 ? `, ${deg(Fmin)} in the wind` : ''}.`, `Baja a ${deg(min)} al amanecer${min - Fmin >= 3 ? `, ${deg(Fmin)} con el viento` : ''}.`));
+  else out.push(`${hs[0].feels - hs[0].t >= 2.5 ? tr(`Feels like ${deg(hs[0].feels)} now. `, `Sensación de ${deg(hs[0].feels)} ahora. `) : ''}${tr(`Cooling to ${deg(T.at(-1)!)} by midnight.`, `Refresca a ${deg(T.at(-1)!)} hacia la medianoche.`)}`);
   const g = Math.max(...hs.map((x) => x.g)), gx = hs.find((x) => x.g === g)!, ww = windWord(gx.w, g);
-  if (ww && !(best && kindOf(best) === 'storms')) out.push(`${ww} ${compass(gx.wd)} wind, gusts to ${nice(g)} km/h${gx.at - f.now > 7200 ? ` around ${when(gx.at, u)}` : ''}.`);
-  const top = `${headline(f)}, `; if (out[0].startsWith(top)) out[0] = cap(out[0].slice(top.length).replace(/( by midnight)?\.$/, ' by then.')); // the headline has just said it
+  if (ww && !(best && kindOf(best) === 'storms')) out.push(windLine(ww, gx.wd, g, gx.at - f.now > 7200 ? join(tr(` around ${when(gx.at, u)}`, ` cerca de ${when(gx.at, u)}`)) : ''));
+  const top = `${headline(f)}, `; if (out[0].startsWith(top)) out[0] = `${cap(out[0].slice(top.length).replace(/( by midnight| antes de medianoche)?\.$/, ''))} ${tr('by then', 'hasta entonces')}.`; // the headline has just said it
   return out.join(' ');
 }
 
 /** One day out of the ten. */
 export function dayBrief(f: Forecast, d: Day): string {
-  const u = f.where.utc, a = rainAnswer(f, d), out: string[] = [], i = f.days.indexOf(d), prev = f.days[i - 1], far = (d.at - f.now) / 86400 > 6;
-  const w = a.window;
-  if (d.p < 0.12) out.push(`Dry, ${skyWord(d.c)} skies.`);
-  else if (d.p < 0.32) out.push(`${cap(skyWord(d.c))} and most likely dry. ${pct(d.p)}% chance of ${d.mm1 < 1.6 ? 'a few drops' : `rain, ${amount(d.mm0, d.mm1)} if it comes`}.`);
-  else if (w && w.p >= 0.4) { const k = kindOf(w); out.push(`${cap(k)} ${d.p >= 0.78 ? '' : isAre(k) === 'are' ? 'are likely ' : 'likely '}${span(w, u, 0, ...carry(f, d, w))}, ${amount(d.mm0, d.mm1)}.`.replace('  ', ' '), ...tailLine(d.tail)); const o = d.windows.filter((x) => x !== w && x.p >= 0.35)[0]; if (o) out.push(`Another chance ${span(o, u)}.`); else if (w.to - w.from < 10 * 3600) out.push(`The rest of the day is ${skyWord(d.c)}.`); }
-  else if (d.p >= 0.78 && d.mm1 >= 1.6) out.push(`Rain on and off, no clear hour for it yet, ${amount(d.mm0, d.mm1)}.`, ...tailLine(d.tail));
-  else out.push(`${pct(d.p)}% chance of ${d.mm1 < 1.6 ? 'a few drops' : `rain, ${amount(d.mm0, d.mm1)}`}. Timing is still open.`, ...tailLine(d.tail));
+  const u = f.where.utc, w = rainAnswer(f, d).window, out: string[] = [], prev = f.days[f.days.indexOf(d) - 1], far = (d.at - f.now) / 86400 > 6, few = d.mm1 < 1.6, r = amount(d.mm0, d.mm1), sky = skyWord(d.c);
+  if (d.p < 0.12) out.push(tr(`Dry, ${sky} skies.`, `Seco, cielo ${sky}.`));
+  else if (d.p < 0.32) out.push(`${tr(`${cap(sky)} and most likely dry.`, `${cap(sky)} y lo más probable es que no llueva.`)} ${chanceOf(d.p, few ? drops() : tr(`rain, ${r} if it comes`, `lluvia, ${r} si llega`), false)}.`);
+  else if (w && w.p >= 0.4) {
+    const k = kindOf(w), t = span(w, u, 0, ...carry(f, d, w)), o = d.windows.filter((x) => x !== w && x.p >= 0.35)[0];
+    out.push(d.p >= 0.78 ? `${cap(name(k))} ${t}, ${r}.` : tr(`${cap(k)} ${many(k) ? 'are likely' : 'likely'} ${t}, ${r}.`, `${many(k) ? 'Probables' : 'Probable'} ${name(k)} ${t}, ${r}.`), ...tailLine(d.tail));
+    if (o) out.push(tr(`Another chance ${span(o, u)}.`, `Otra posibilidad ${span(o, u)}.`)); else if (w.to - w.from < 10 * 3600) out.push(tr(`The rest of the day is ${sky}.`, `El resto del día, ${sky}.`));
+  } else if (d.p >= 0.78 && !few) out.push(onAndOff(r), ...tailLine(d.tail));
+  else out.push(`${chanceOf(d.p, few ? drops() : `${tr('rain', 'lluvia')}, ${r}`, false)}. ${open()}`, ...tailLine(d.tail));
   const dh = prev ? d.hi - prev.hi : 0;
-  out.push(`${deg(d.lo)} at dawn, ${deg(d.hi)} in the afternoon${Math.abs(dh) >= 4 ? `, ${Math.round(Math.abs(dh))}° ${dh > 0 ? 'warmer' : 'cooler'} than the day before` : ''}.`);
-  const hs = f.hours.slice(...d.hours), ww = windWord(d.w, d.g), gx = hs.find((x) => x.g === d.g);
-  if (ww && gx) out.push(`${ww} ${compass(d.wd)} wind, gusts to ${nice(d.g)} km/h.`);
-  if (d.uv >= 11) out.push(`UV reaches ${Math.round(d.uv)}. Skin burns in under twenty minutes.`);
-  if (far) out.push(`This far out the high could land anywhere from ${deg(d.hi0)} to ${deg(d.hi1)}.`);
+  out.push(tr(`${deg(d.lo)} at dawn, ${deg(d.hi)} in the afternoon${Math.abs(dh) >= 4 ? `, ${degrees(dh)} ${dh > 0 ? 'warmer' : 'cooler'} than the day before` : ''}.`, `${deg(d.lo)} al amanecer, ${deg(d.hi)} a la tarde${Math.abs(dh) >= 4 ? `, ${degrees(dh)} ${dh > 0 ? 'más' : 'menos'} que el día anterior` : ''}.`));
+  const ww = windWord(d.w, d.g); if (ww) out.push(windLine(ww, d.wd, d.g));
+  if (d.uv >= 11) out.push(tr(`UV reaches ${Math.round(d.uv)}. Skin burns in under twenty minutes.`, `El UV llega a ${Math.round(d.uv)}. La piel se quema en menos de veinte minutos.`));
+  if (far) out.push(tr(`This far out the high could land anywhere from ${deg(d.hi0)} to ${deg(d.hi1)}.`, `A esta distancia la máxima puede caer entre ${deg(d.hi0)} y ${deg(d.hi1)}.`));
   return out.join(' ');
 }
 /** A few words for the row in the list. */
-export function dayWords(d: Day): string {
-  const s: Record<string, string> = { clear: 'Clear', few: 'Mostly clear', cloudy: 'Partly cloudy', overcast: 'Overcast', fog: 'Fog', drizzle: 'Light drizzle', rain: 'Rain', heavy: 'Heavy rain', storm: 'Storms', snow: 'Snow', sleet: 'Sleet' };
-  return s[d.sky];
-}
-export const hourWords = (h: Hour) => ({ clear: h.alt > 0 ? 'Sunny' : 'Clear', few: h.alt > 0 ? 'Mostly sunny' : 'Mostly clear', cloudy: 'Partly cloudy', overcast: 'Overcast', fog: 'Fog', drizzle: 'Drizzle', rain: 'Rain', heavy: 'Heavy rain', storm: 'Storm', snow: 'Snow', sleet: 'Sleet' })[h.sky];
+export const dayWords = (d: Day): string => ({ clear: tr('Clear', 'Despejado'), few: tr('Mostly clear', 'Casi despejado'), cloudy: tr('Partly cloudy', 'Algo nublado'), overcast: tr('Overcast', 'Nublado'), fog: tr('Fog', 'Niebla'), drizzle: tr('Light drizzle', 'Llovizna'), rain: tr('Rain', 'Lluvia'), heavy: tr('Heavy rain', 'Lluvia fuerte'), storm: tr('Storms', 'Tormentas'), snow: tr('Snow', 'Nieve'), sleet: tr('Sleet', 'Aguanieve') })[d.sky];
+export const hourWords = (h: Hour): string => (h.sky === 'clear' && h.alt > 0 ? tr('Sunny', 'Soleado') : h.sky === 'few' && h.alt > 0 ? tr('Mostly sunny', 'Casi todo sol') : h.sky === 'storm' ? tr('Storm', 'Tormenta') : h.sky === 'drizzle' ? tr('Drizzle', 'Llovizna') : dayWords(h as unknown as Day));

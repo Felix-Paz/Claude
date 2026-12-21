@@ -13,21 +13,24 @@ export const snowRatio = (t: number) => (t >= 0 ? 7 : t > -12 ? 7 + -t * 0.8 : 1
 
 /* ---------- The mountain, hour by hour ---------- */
 import type { Forecast } from './fuse';
+import { tr } from './words';
 
 export type Band = 'base' | 'mid' | 'top';
 export const BANDS: Band[] = ['top', 'mid', 'base'];
 export type Surface = 'none' | 'patchy' | 'powder' | 'heavy' | 'wind' | 'packed' | 'wet' | 'corn' | 'ice';
-export const SURFACE: Record<Surface, { name: string; say: string }> = {
-  none: { name: 'No snow', say: 'Bare ground.' },
-  patchy: { name: 'Patches', say: 'Old snow in the gullies, not enough to ski.' },
-  powder: { name: 'Powder', say: 'Dry, light and untouched where the wind left it alone.' },
-  heavy: { name: 'Heavy fresh snow', say: 'New but damp. Slower turns, tired legs.' },
-  wind: { name: 'Wind-packed', say: 'The wind has moved and pressed it. Firm on the ridges, deeper in the lee.' },
-  packed: { name: 'Packed powder', say: 'Firm, grippy, easy to ski.' },
-  wet: { name: 'Wet snow', say: 'Thawing or rained on. Heavy and slow.' },
-  corn: { name: 'Spring corn', say: 'Frozen overnight, softened by the sun. Best late morning.' },
-  ice: { name: 'Icy', say: 'Thawed and froze again. Sharpen the edges.' },
+/** What it is called, and what it is like to ski, in English and Spanish. */
+const SURFACES: Record<Surface, [string, string, string, string]> = {
+  none: ['No snow', 'Bare ground.', 'Sin nieve', 'Suelo pelado.'],
+  patchy: ['Patches', 'Old snow in the gullies, not enough to ski.', 'Manchones', 'Nieve vieja en las canaletas, no alcanza para esquiar.'],
+  powder: ['Powder', 'Dry, light and untouched where the wind left it alone.', 'Polvo', 'Seca, liviana e intacta donde el viento no llegó.'],
+  heavy: ['Heavy fresh snow', 'New but damp. Slower turns, tired legs.', 'Nieve nueva pesada', 'Nueva pero húmeda. Giros más lentos, piernas cansadas.'],
+  wind: ['Wind-packed', 'The wind has moved and pressed it. Firm on the ridges, deeper in the lee.', 'Venteada', 'El viento la movió y la apretó. Dura en los filos, más honda a reparo.'],
+  packed: ['Packed powder', 'Firm, grippy, easy to ski.', 'Polvo compacta', 'Firme, con agarre, fácil de esquiar.'],
+  wet: ['Wet snow', 'Thawing or rained on. Heavy and slow.', 'Nieve húmeda', 'Derretida o llovida. Pesada y lenta.'],
+  corn: ['Spring corn', 'Frozen overnight, softened by the sun. Best late morning.', 'Nieve primavera', 'Se congela de noche y el sol la ablanda. Mejor a media mañana.'],
+  ice: ['Icy', 'Thawed and froze again. Sharpen the edges.', 'Hielo', 'Se derritió y volvió a congelar. Conviene afilar los cantos.'],
 };
+export const surfaceWord = (s: Surface) => tr(SURFACES[s][0], SURFACES[s][2]), surfaceSay = (s: Surface) => tr(SURFACES[s][1], SURFACES[s][3]);
 /** Everything the tracker needs to remember about a height. `swe` is the pack as millimetres of water. */
 export interface Pack { swe: number; fresh: number; since: number; thaw: number; cycles: number; blown: number; frozen: boolean; rain: number }
 export const newPack = (swe = 0): Pack => ({ swe, fresh: 0, since: 999, thaw: 0, cycles: 0, blown: 0, frozen: true, rain: 0 });

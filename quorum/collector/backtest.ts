@@ -59,6 +59,7 @@ const sheet: Record<string, Record<string, number[][]>> = {};
 const put = (metric: string, who: string, ld: number, x: number) => { const a = ((sheet[metric] ??= {})[who] ??= Array.from({ length: 10 }, () => [0, 0])); a[ld][0]++; a[ld][1] += x; };
 const rel: number[][] = Array.from({ length: 10 }, () => [0, 0, 0]);
 const rel1: number[][] = Array.from({ length: 10 }, () => [0, 0, 0]);
+const rel10: number[][] = Array.from({ length: 10 }, () => [0, 0, 0]);
 const cover = [[0, 0, 0, 0], [0, 0, 0, 0]];
 const WARM = 21;
 const median = (a: number[]) => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
@@ -134,6 +135,7 @@ for (let di = 0; di < days.length; di++) {
       const totals = votes as { id: string; mm: number }[];
       if (mm != null && totals.length > 1 && scoring && d < 7) {
         const w = book.votes('amt', lead, s, 2, totals.map((q) => q.id)), p = poolRain(book, 'd', lead, s, 2, totals, [])!.p, p1 = p * reaches(totals.map((q, i) => ({ mm: q.mm, w: w[i] })), 1), y = mm >= 1 ? 1 : 0;
+        const p10 = p * reaches(totals.map((q, i) => ({ mm: q.mm, w: w[i] })), 10, 0.15), y10 = mm >= 10 ? 1 : 0, b10 = Math.min(9, Math.floor(p10 * 10)); rel10[b10][0]++; rel10[b10][1] += p10; rel10[b10][2] += y10; put('rain10mm', 'QUORUM', d, (p10 - y10) ** 2); put('rain10mm', 'mean of all', d, (totals.filter((q) => q.mm >= 10).length / totals.length - y10) ** 2); for (const q of totals) put('rain10mm', q.id, d, ((q.mm >= 10 ? 1 : 0) - y10) ** 2);
         const b = Math.min(9, Math.floor(p1 * 10)); rel1[b][0]++; rel1[b][1] += p1; rel1[b][2] += y;
         if (mm >= 0.3 && p >= 0.3) { const [lo, hi] = amountRange(totals.map((q, i) => ({ mm: q.mm, w: w[i] })), 0.27, 0.87), c = cover[d < 3 ? 0 : 1]; c[0]++; c[1] += mm < lo ? 1 : 0; c[2] += mm > hi ? 1 : 0; c[3] += hi - lo; }
         put('rain1mm', 'QUORUM', d, (p1 - y) ** 2); put('rain1mm', 'mean of all', d, (totals.filter((q) => q.mm >= 1).length / totals.length - y) ** 2); for (const q of totals) put('rain1mm', q.id, d, ((q.mm >= 1 ? 1 : 0) - y) ** 2);
@@ -165,6 +167,7 @@ for (const [m, rows] of Object.entries(sheet)) {
 console.log('\nreliability (said -> happened, n)'); rel.forEach((r) => r[0] && console.log(`${(100 * r[1] / r[0]).toFixed(0)}% -> ${(100 * r[2] / r[0]).toFixed(0)}%  n=${r[0]}`));
 console.log('\namount range: below, inside, above, width'); cover.forEach((c) => console.log((c[1] / c[0]).toFixed(2), (1 - (c[1] + c[2]) / c[0]).toFixed(2), (c[2] / c[0]).toFixed(2), (c[3] / c[0]).toFixed(1)));
 console.log('\n1 mm or more (said -> happened)'); rel1.forEach((r) => r[0] && console.log(`${(100 * r[1] / r[0]).toFixed(0)}% -> ${(100 * r[2] / r[0]).toFixed(0)}%  n=${r[0]}`));
+console.log('\n10 mm or more (said -> happened)'); rel10.forEach((r) => r[0] && console.log(`${(100 * r[1] / r[0]).toFixed(0)}% -> ${(100 * r[2] / r[0]).toFixed(0)}%  n=${r[0]}`));
 if (out) {
   const d = book.dump(); writeFileSync(out, JSON.stringify(d)); console.log('\nskill file', (JSON.stringify(d).length / 1024).toFixed(0) + ' kB');
   writeFileSync(out.replace('.json', '.report.json'), JSON.stringify({ from: days[WARM], to: '2026-12-16', stations: st.length, sheet, rel, rel1 }));

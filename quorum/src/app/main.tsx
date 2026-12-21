@@ -1,15 +1,18 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import './app.css';
-import { boot, busy, place, problem, sheet, skiPlace, still, tab, type Tab } from './store';
+import { boot, busy, place, problem, sheet, still, tab, type Tab } from './store';
+import { APP, tr } from '../engine/words';
 import { Poster, WIDE } from './Poster';
-import { Ahead, Days, Now, Rain } from './tabs';
+import { Days, Now, Rain } from './tabs';
+import { Ahead } from './ahead';
 import { Snow } from './snow';
-import { About, Places } from './sheets';
+import { About, Places, Settings } from './sheets';
 import { Down, Gear, NavIcon } from './icons';
 import { cls } from './shared';
 
-const TABS: [Tab, string][] = [['now', 'Now'], ['rain', 'Rain'], ['days', 'Days'], ['ahead', 'Ahead'], ['snow', 'Snow']];
+/** Snow is only there when the place has a ski hill. */
+const tabs = (): [Tab, string][] => [['now', tr('Now', 'Ahora')], ['rain', tr('Rain', 'Lluvia')], ['days', tr('Days', 'Días')], ['ahead', tr('Ahead', 'Meses')], ...(place.value.ski ? [['snow', tr('Snow', 'Nieve')] as [Tab, string]] : [])];
 const VIEW = { now: Now, rain: Rain, days: Days, ahead: Ahead, snow: Snow };
 
 /** A strip of printed dots, used wherever one flat colour meets another. */
@@ -24,20 +27,20 @@ function useFrame() {
   useEffect(() => { const on = () => set((p) => { const n = read(); return n.w === p.w && Math.abs(n.h - p.h) < 140 && !n.wide ? p : n; }); addEventListener('resize', on); return () => removeEventListener('resize', on); }, []); return s;
 }
 function App() {
-  const { h, w, wide } = useFrame(), V = VIEW[tab.value], p = tab.value === 'snow' ? skiPlace.value : place.value, H = wide ? h : Math.min(h, w * 2.2, 1100);
+  const { h, w, wide } = useFrame(), V = VIEW[tab.value], p = place.value, H = wide ? h * 1.07 : Math.min(h, w * 2.2, 1100);
   useEffect(() => scrollTo(0, 0), [tab.value, place.value.id]);
   useEffect(() => { document.documentElement.classList.toggle('still', still.value); }, [still.value]);
-  useEffect(() => { document.title = `${p.name}, Quorum`; }, [p]);
-  const nav = <nav aria-label="Sections">{TABS.map(([k, n]) => <a key={k} href={k === 'now' ? '#' : '#' + k} aria-current={tab.value === k ? 'page' : undefined} onClick={(e) => { e.preventDefault(); if (tab.value === k) scrollTo({ top: 0, behavior: still.value ? 'auto' : 'smooth' }); tab.value = k; }}>{NavIcon[k]}<span>{n}</span></a>)}</nav>;
+  useEffect(() => { document.title = `${p.name}, ${APP}`; }, [p]);
+  const nav = <nav aria-label={tr('Sections', 'Secciones')}>{tabs().map(([k, n]) => <a key={k} href={k === 'now' ? '#' : '#' + k} aria-current={tab.value === k ? 'page' : undefined} onClick={(e) => { e.preventDefault(); if (tab.value === k) scrollTo({ top: 0, behavior: still.value ? 'auto' : 'smooth' }); tab.value = k; }}>{NavIcon[k]}<span>{n}</span></a>)}</nav>;
   return (
     <div class={cls('app', wide && 'wide', 't-' + tab.value)}>
       <div class="stagebox"><Poster height={H} wide={wide} />
-        <header class="top"><button type="button" class="where" onClick={() => (sheet.value = 'places')} aria-label={`${p.name}. Change place`}><b>{p.name}</b><Down /></button><button type="button" class="ico" aria-label="How it works and settings" onClick={() => (sheet.value = 'about')}><Gear /></button></header>
+        <header class="top"><button type="button" class="where" onClick={() => (sheet.value = 'places')} aria-label={`${p.name}. ${tr('Change place', 'Cambiar de lugar')}`}><b>{p.name}</b><Down /></button><button type="button" class="ico" aria-label={tr('Settings', 'Ajustes')} onClick={() => (sheet.value = 'settings')}><Gear /></button></header>
       </div>
       <main>{wide && nav}<div class="page" key={tab.value}><V /></div>{problem.value && tab.value !== 'now' && <p class="made">{problem.value}</p>}</main>
       {!wide && nav}
-      <span class={cls('busy', busy.value && 'on')} role="status">{busy.value ? <span class="sr">Refreshing</span> : null}</span>
-      {sheet.value === 'places' && <Places />}{sheet.value === 'about' && <About />}
+      <span class={cls('busy', busy.value && 'on')} role="status">{busy.value ? <span class="sr">{tr('Refreshing', 'Actualizando')}</span> : null}</span>
+      {sheet.value === 'places' && <Places />}{sheet.value === 'settings' && <Settings />}{sheet.value === 'about' && <About />}
     </div>
   );
 }

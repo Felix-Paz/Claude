@@ -58,7 +58,8 @@ There is a further correction by weather type (wet, stormy, windy, hot, cold).
 1. Each source casts three ballots: any rain, at least a millimetre, and how much. For ensembles the share of members that rain is the ballot.
 2. The weighted ballots go through a logistic model whose four coefficients are updated after every hour and day by a Kalman step, with a small offset per place. This is what makes 70% mean 70%.
 3. Hours and days are tied together so the hourly chances add up to the daily one.
-4. Amounts are combined as logarithms and shown as a range. If a few sources stand far above the rest, the app says so in a sentence and keeps the range useful.
+4. The chance of a millimetre or more, and of ten or more, comes from the same votes. In the backtest the ten-millimetre figure ran a little low: days given 25% reached it 36% of the time.
+5. Amounts are combined as logarithms and shown as a range. If a few sources stand far above the rest, the app says so in a sentence and keeps the range useful.
 
 **Nowcast.** The nearest airport's latest report pulls the next hours toward what is happening, fading over about half a day.
 
@@ -88,9 +89,15 @@ The best are asked first, inside a budget that makes each allowance last its day
 
 ## Months ahead
 
+The Ahead tab is about the selected place only, for the next three or six months. It draws temperature, days with rain and gusts on one shared line of time, and lights up the best 15 days in a row to be there. The window can be dragged to compare other dates.
+
+**The best 15 days.** Every run of 15 days gets a score: 42% dry days, 33% afternoons near 23 to 29°, 13% little wind, 12% clear sky. The highest wins, and the app says what set it apart from the rest.
+
 Nobody can name the weather on a day three months off. Each week shows what is normal there (ERA5, the last thirty years), moved by three things in proportion to what they have earned: the 10-day forecast where it reaches, ECMWF's six-week and seven-month models, and what past El Niño or La Niña years did at that place. The tilt fades with distance and the app says how strong it is.
 
 ## Snow at Catedral
+
+This tab exists only while Villa Catedral is the selected place.
 
 Three heights: 1030, 1600 and 2100 m. Temperature follows the reported freezing level. Wet-bulb temperature decides rain or snow, and colder snow is counted fluffier. A small snowpack model carries depth, thaw, refreezing and wind from hour to hour and names the surface: powder, heavy, wind-packed, groomed, wet, spring or icy. Wind at the ridge comes from the 850 and 700 hPa levels and drives the chance that the upper lifts close.
 
@@ -111,5 +118,7 @@ These are calculations. Nobody measures the snow for the app.
 **Colour.** Flat inks in three steps per surface, mixed in Lab so they stay clean, checked for contrast against every sky. Rain is always blue and gets paler as it gets heavier. Temperature keeps the same scale everywhere, so 30° looks the same in Río Grande and La Pampa.
 
 **Motion.** Rain, cloud, flags, water and chairlift move because the weather does. Pulling the hours moves the sun. Reduced motion stops all of it.
+
+**Language and units.** `src/engine/words.ts` is the one place that turns numbers and dates into text. Every sentence is written in English and Spanish side by side, so neither can fall behind. Celsius or Fahrenheit, millimetres or inches, four wind units and a 24 or 12 hour clock are chosen in Settings. The data files always stay metric.
 
 **Words.** Short and plain. A number and a time where possible, no exclamation marks, and it says when it does not know.

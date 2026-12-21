@@ -27,7 +27,7 @@ export interface Hour {
 export interface Ballot { id: string; name: string; kind: Kind; w: number; mm: number; says: number }
 export interface Window { from: number; to: number; p: number; mm0: number; mm1: number; tail: Tail | null; storm: number; peak: number; snow: boolean }
 export interface Day {
-  at: number; date: string; hi: number; lo: number; hi0: number; hi1: number; lo0: number; lo1: number; p: number; pLeft: number; /** Chance of a millimetre or more: rain that wets the ground. */ p1: number; mm: number; mm0: number; mm1: number; tail: Tail | null;
+  at: number; date: string; hi: number; lo: number; hi0: number; hi1: number; lo0: number; lo1: number; p: number; pLeft: number; /** Chance of a millimetre or more: rain that wets the ground. */ p1: number; /** Chance of ten or more: a soaking. */ p10: number; mm: number; mm0: number; mm1: number; tail: Tail | null;
   w: number; g: number; wd: number; uv: number; c: number; snow: number; storm: number; sky: Sky; rise: number | null; set: number | null; windows: Window[]; ballots: Ballot[];
   /** 0 split down the middle, 1 everyone says the same. */
   agree: number; hours: [number, number];
@@ -147,7 +147,7 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
     const yes = ballots.reduce((s, x) => s + x.w * x.says, 0);
     const day: Day = {
       at, date, hi: a > base ? hi.m : Math.max(...hs.map((x) => x.t)), lo: a > base ? lo.m : Math.min(...hs.map((x) => x.t)), hi0: hi.m - 1.28 * hi.sd, hi1: hi.m + 1.28 * hi.sd, lo0: lo.m - 1.28 * lo.sd, lo1: lo.m + 1.28 * lo.sd,
-      p, pLeft: left, p1: Math.min(p, p * reaches(said, 1)), mm: said.reduce((s, x) => s + x.mm * x.w, 0), mm0, mm1, tail, w: hs.reduce((s, x) => s + x.w, 0) / 24, g, wd: hs[gi].wd, uv: Math.max(...hs.map((x) => x.uv)), c: (() => { const d = hs.filter((x) => x.alt > 0); return d.length ? d.reduce((s, x) => s + x.c, 0) / d.length : 50; })(),
+      p, pLeft: left, p1: Math.min(p, p * reaches(said, 1)), p10: Math.min(p, p * reaches(rest ? rest.map((mm, i) => ({ mm, w: wa[i] })) : said, 10, 0.15)), mm: said.reduce((s, x) => s + x.mm * x.w, 0), mm0, mm1, tail, w: hs.reduce((s, x) => s + x.w, 0) / 24, g, wd: hs[gi].wd, uv: Math.max(...hs.map((x) => x.uv)), c: (() => { const d = hs.filter((x) => x.alt > 0); return d.length ? d.reduce((s, x) => s + x.c, 0) / d.length : 50; })(),
       snow, storm, sky: 'clear', rise: st.rise && st.rise / 1000, set: st.set && st.set / 1000, windows: [], ballots, agree: Math.abs(yes - 0.5) * 2, hours: [a, a + 24],
     };
     // A spell that is under way is described by what is left of it.

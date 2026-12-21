@@ -4,6 +4,8 @@ A weather app for one person. It asks many forecasts the same question, remember
 
 Seven places are built in: Benavídez, San Isidro, Buenos Aires, Villa Catedral, Río Grande, Punta del Este and La Pampa. Any other town can be added in the app.
 
+English or Spanish, metric or imperial, and a 24 or 12 hour clock are in Settings, the button at the top right.
+
 ## Put it online
 
 It runs on GitHub alone and costs nothing.

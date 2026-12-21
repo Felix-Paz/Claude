@@ -96,10 +96,10 @@ export const smear = (p: ArrayLike<number | null>, h: number): number | null => 
   return 0.5 * c + 0.25 * (p[h - 1] ?? c) + 0.25 * (p[h + 1] ?? c);
 };
 
-/** Given that it rains, how likely it is to reach a millimetre. Leans on "about half the time" when few sources saw it coming. */
-export function reaches(xs: { mm: number; w: number }[], at: number, blur = 0.55) {
+/** Given that it rains, how likely it is to reach so many millimetres. Leans on `usual`, how often it does, when few sources saw it coming. */
+export function reaches(xs: { mm: number; w: number }[], at: number, usual = 0.6, blur = 0.55) {
   const wet = xs.filter((x) => x.mm >= 0.15), tot = wet.reduce((a, x) => a + x.w, 0), k = 0.3;
-  return (wet.reduce((a, x) => a + x.w / (1 + Math.exp((-1.7 * (Math.log(x.mm + 0.05) - Math.log(at))) / blur)), 0) + k * 0.6) / (tot + k);
+  return (wet.reduce((a, x) => a + x.w / (1 + Math.exp((-1.7 * (Math.log(x.mm + 0.05) - Math.log(at))) / blur)), 0) + k * usual) / (tot + k);
 }
 /** Weighted quantile of log amounts, each source blurred a little so three sources don't look like three spikes. */
 export function amountRange(xs: { mm: number; w: number }[], lo: number, hi: number, blur = 0.42): [number, number] {

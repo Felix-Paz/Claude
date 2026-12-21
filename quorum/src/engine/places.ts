@@ -39,7 +39,7 @@ const BA = 'America/Argentina/Buenos_Aires';
 export const PLACES: Place[] = [
   { id: 'benavidez', name: 'Benavídez', region: 'Buenos Aires', lat: -34.41, lon: -58.69, elev: 5, tz: BA, station: 'SADF', scene: 'delta' },
   { id: 'san-isidro', name: 'San Isidro', region: 'Buenos Aires', lat: -34.49, lon: -58.56, elev: 18, tz: BA, station: 'SADF', scene: 'river' },
-  { id: 'buenos-aires', name: 'Buenos Aires', region: 'Ciudad', lat: -34.6, lon: -58.4, elev: 25, tz: BA, station: 'SABE', scene: 'city' },
+  { id: 'buenos-aires', name: 'Buenos Aires', region: 'Capital', lat: -34.6, lon: -58.4, elev: 25, tz: BA, station: 'SABE', scene: 'city' },
   { id: 'catedral', name: 'Villa Catedral', region: 'Bariloche', lat: -41.17, lon: -71.44, elev: 1030, tz: 'America/Argentina/Salta', station: 'SAZS', scene: 'mountain', ski: { base: 1030, mid: 1600, top: 2100 } },
   { id: 'rio-grande', name: 'Río Grande', region: 'Tierra del Fuego', lat: -53.79, lon: -67.7, elev: 9, tz: 'America/Argentina/Ushuaia', station: 'SAWE', scene: 'cape' },
   { id: 'punta-del-este', name: 'Punta del Este', region: 'Uruguay', lat: -34.95, lon: -54.94, elev: 10, tz: 'America/Montevideo', station: 'SULS', scene: 'beach' },

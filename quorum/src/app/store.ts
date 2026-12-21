@@ -2,13 +2,15 @@ import { batch, computed, effect, signal } from '@preact/signals';
 import { PLACES, STATIONS, type Place } from '../engine/places';
 import { fuse, type Forecast, type Report, type Voice } from '../engine/fuse';
 import { SkillBook, type SkillDump } from '../engine/skill';
+import { METRIC, tr, usePrefs, type Prefs } from '../engine/words';
+import { daysAhead, stretches } from '../engine/outlook';
 import { mountain, season, type Band, type Mountain, type Pack, type Season } from '../engine/snow';
 import type { Climate, LongRange } from '../engine/outlook';
 import { voicesFromOpenMeteo, type OmResponse } from '../data/sources';
 import { forecast as askOpenMeteo, longRange, normalsFor } from '../data/openmeteo';
 
 export type Tab = 'now' | 'rain' | 'days' | 'ahead' | 'snow';
-export type Sheet = null | 'places' | 'about';
+export type Sheet = null | 'places' | 'settings' | 'about';
 /** What the collector leaves behind for each place: raw model runs, the sources that need keys, and the airport's last report. */
 export interface NowFile { at: number; om: OmResponse; voices: Voice[]; report: Report | null }
 export interface Score { from: string; to: string; stations: number; t: Rows; hi: Rows; wind: Rows; rain: Rows; hit: Rows; mm: Rows; rel: number[][] }
@@ -18,15 +20,23 @@ const BASE = import.meta.env.BASE_URL, get = <T,>(k: string, d: T): T => { try {
 const keep = (k: string, v: unknown) => { try { localStorage.setItem('quorum.' + k, JSON.stringify(v)); } catch { /* private mode or full: carry on without */ } };
 
 export const places = signal<Place[]>((() => { const s = get<Place[]>('places', []), byId = new Map(PLACES.map((p) => [p.id, p])); return s.length ? s.map((p) => byId.get(p.id) ?? p) : PLACES; })());
-export const placeId = signal(new URLSearchParams(location.search).get('place') ?? places.value[0].id);
+/** Everything on the settings page. The language starts out as the device's own. */
+export interface Settings extends Prefs { still: boolean; openTab: Exclude<Tab, 'snow'>; openPlace: 'first' | 'last' }
+export const settings = signal<Settings>({ lang: navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en', clock: 24, ...METRIC, still: false, openTab: 'now', openPlace: 'first', ...get<Partial<Settings>>('settings', {}), ...forced() });
+export const choose = (x: Partial<Settings>) => (settings.value = { ...settings.value, ...x });
+/** For looking at a version of the app without changing anything: ?lang=es&units=us&clock=12 */
+function forced(): Partial<Settings> { const q = new URLSearchParams(location.search), l = q.get('lang'); return { ...(l === 'es' || l === 'en' ? { lang: l } : {}), ...(q.get('units') === 'us' ? { temp: 'F' as const, wind: 'mph' as const, rain: 'in' as const } : {}), ...(q.get('clock') === '12' ? { clock: 12 as const } : {}) }; }
+usePrefs(() => settings.value);
+export const placeId = signal(new URLSearchParams(location.search).get('place') ?? (settings.value.openPlace === 'last' ? get('last', places.value[0].id) : places.value[0].id));
 export const place = computed(() => places.value.find((p) => p.id === placeId.value) ?? places.value[0]);
-export const tab = signal<Tab>((['now', 'rain', 'days', 'ahead', 'snow'].find((t) => location.hash === '#' + t) as Tab) ?? 'now');
+export const tab = signal<Tab>((['now', 'rain', 'days', 'ahead', 'snow'].find((t) => location.hash === '#' + t) as Tab) ?? settings.value.openTab);
 export const sheet = signal<Sheet>(null);
-export const windUnit = signal<'km/h' | 'knots' | 'm/s'>(get('wind', 'km/h'));
-export const stillPref = signal<boolean>(get('still', false));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)'); const reducedNow = signal(reduced.matches); reduced.addEventListener('change', () => (reducedNow.value = reduced.matches));
-export const still = computed(() => stillPref.value || reducedNow.value);
-effect(() => keep('places', places.value)); effect(() => keep('wind', windUnit.value)); effect(() => keep('still', stillPref.value));
+export const still = computed(() => settings.value.still || reducedNow.value);
+effect(() => keep('places', places.value)); effect(() => { const s = settings.value; if (!Object.keys(forced()).length) keep('settings', s); }); effect(() => keep('last', placeId.value));
+effect(() => { document.documentElement.lang = settings.value.lang; });
+/** Snow belongs to the mountain. Leaving it closes the tab. */
+effect(() => { if (tab.value === 'snow' && !place.value.ski) tab.value = 'now'; });
 
 /** Dev and screenshots can pin the clock: ?at=2026-12-21T19:10Z */
 const pin = new URLSearchParams(location.search).get('at'), off = pin ? Date.parse(pin) - Date.now() : 0;
@@ -66,11 +76,16 @@ export const winter = computed<Season | null>(() => {
 });
 export const inSeason = computed(() => { const m = today.value.slice(5); return m >= '06-01' && m < '10-15'; });
 
+/** The long view for this place: every day out to the horizon, and the best 15 in a row. */
+export const horizon = signal<13 | 26>(13), farPick = signal<number | null>(null);
+export const ahead = computed(() => { const c = climate.value, p = place.value; if (!c?.places[p.id]) return null; const days = daysAhead(c, p.id, today.value, horizon.value * 7, far.value[p.id], forecast.value); return { days, ...stretches(days) }; });
+export const shownStretch = computed(() => { const a = ahead.value; return a && a.all[Math.min(a.all.length - 1, farPick.value ?? a.best.i)]; });
+
 /** Which hour the page is showing. Null is live. */
 export const peek = signal<number | null>(null);
 export const dayPick = signal<string | null>(null);
-effect(() => { placeId.value; batch(() => { peek.value = null; dayPick.value = null; }); });
-effect(() => { const t = tab.value; if (t !== 'now') peek.value = null; history.replaceState(null, '', location.pathname + location.search + (t === 'now' ? '' : '#' + t)); });
+effect(() => { placeId.value; batch(() => { peek.value = null; dayPick.value = null; farPick.value = null; }); });
+effect(() => { const t = tab.value; if (t !== 'now') peek.value = null; history.replaceState(null, '', location.pathname + location.search + (t === settings.peek().openTab ? '' : '#' + t)); });
 
 /* ---------- Loading ---------- */
 const json = async <T,>(path: string): Promise<T | null> => { try { const r = await fetch(BASE + 'data/' + path, { cache: 'no-cache' }); return r.ok && r.headers.get('content-type')?.includes('json') ? ((await r.json()) as T) : null; } catch { return null; } };
@@ -91,7 +106,7 @@ export function load(p: Place, force = false): Promise<void> {
     if (left && Math.abs(clockNow() - left.at) < 1.5 * HOUR && !force) return;
     if (pin && !force) return; // a pinned clock is for looking at saved weather
     try { const om = await askOpenMeteo(p); if (left && clockNow() - left.at < 12 * HOUR) fill(om, left.om); put(p.id, { at: clockNow(), om, voices: left && clockNow() - left.at < 12 * HOUR ? align(left, om) : [], report: left?.report ?? null }); problem.value = null; }
-    catch { if (p.id === placeId.value) problem.value = raw.value[p.id] ? 'No connection. Showing the last forecast.' : 'No connection, and nothing saved for this place yet.'; }
+    catch { if (p.id === placeId.value) problem.value = raw.value[p.id] ? tr('No connection. Showing the last forecast.', 'Sin conexión. Se muestra el último pronóstico.') : tr('No connection, and nothing saved for this place yet.', 'Sin conexión, y todavía no hay nada guardado para este lugar.'); }
   })().finally(() => inflight.delete(p.id));
   inflight.set(p.id, job); if (p.id === placeId.value) { busy.value = true; void job.finally(() => (busy.value = false)); } return job;
 }
@@ -116,8 +131,8 @@ export async function boot() {
   const [s, c, k, sc] = await Promise.all([json<SkillDump>('skill.json'), json<Climate>('climate.json'), json<NonNullable<typeof pack.value>>('pack.json'), json<Score>('score.json')]);
   batch(() => { book.value = s ? SkillBook.load(s) : new SkillBook(); climate.value = c; pack.value = k; score.value = sc; });
   effect(() => { const p = place.value; void load(p); });
-  effect(() => { if (tab.value === 'ahead') { void loadFar(place.value); void loadNormals(place.value); } if (tab.value === 'snow') { void load(skiPlace.value); void loadFar(skiPlace.value); } });
-  effect(() => { if (sheet.value === 'places' || tab.value === 'ahead') for (const p of places.value) void load(p); });
+  effect(() => { if (tab.value === 'ahead') { void loadFar(place.value); void loadNormals(place.value); } if (tab.value === 'snow') void loadFar(place.value); });
+  effect(() => { if (sheet.value === 'places') for (const p of places.value) void load(p); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { now.value = clockNow(); void load(place.value); } });
   setInterval(() => { if (!document.hidden) void load(place.value); }, 10 * 60e3);
 }

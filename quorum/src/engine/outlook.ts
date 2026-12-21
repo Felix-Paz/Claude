@@ -5,17 +5,13 @@
  * trusted only as far as that kind of forecast has earned.
  */
 import type { Forecast } from './fuse';
+import { month, tr } from './words';
 
 export interface Climate { made: string; fields: string[]; places: Record<string, { weeks: number[][]; enso: { hi: number; rain: number; rHi: number; rRain: number; mm: number }[] }>; winters: import('./snow').Winter[]; nino: [string, number][]; sam: [string, number][] }
 /** Departures from the long-range model's own normal. Weekly from EC46, monthly from SEAS5. `r` is a ratio: 0.2 = 20% wetter. */
 export interface Tilt { from: string; t: number; r: number; /** chance of being warmer / wetter than normal, when the model gives one */ pt?: number; pr?: number; /** snowfall, as a ratio */ s?: number }
 export interface LongRange { made: number; weekly: Tilt[]; monthly: Tilt[] }
 
-export interface Week {
-  from: string; to: string; /** weeks from today */ lead: number; hi: number; lo: number; hi0: number; hi1: number; lo0: number; lo1: number;
-  /** chance of rain on any one day, and days out of seven */ wet: number; wetDays: number; mm: number; gust: number; cloud: number;
-  /** degrees and share from normal, already discounted */ dt: number; dr: number; /** chance the week ends warmer / wetter than usual */ warm: number; wetter: number; /** 0 only the calendar, 1 a good forecast */ know: number;
-}
 const D = 864e5, iso = (ms: number) => new Date(ms).toISOString().slice(0, 10), ms = (d: string) => Date.parse(d + 'T12:00Z');
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)), cdf = (z: number) => 1 / (1 + Math.exp(-1.7 * z));
 
@@ -38,43 +34,44 @@ export function lean(c: Climate, id: string, date: string, today: string, lr?: L
   return { dt: clamp(dt, -4, 4), dr: clamp(dr, -0.5, 0.6), know };
 }
 
-export function weeksAhead(c: Climate, id: string, today: string, n = 16, lr?: LongRange | null, f?: Forecast | null): Week[] {
-  const t0 = ms(today), mon = t0 - ((new Date(t0).getUTCDay() + 6) % 7) * D, out: Week[] = [];
-  for (let i = 1; i <= n; i++) {
-    const from = iso(mon + i * 7 * D), to = iso(mon + (i * 7 + 6) * D), mid = iso(mon + (i * 7 + 3) * D), N = normal(c, id, mid), L = lean(c, id, mid, today, lr);
-    let hi = N[0] + L.dt, lo = N[1] + L.dt * 0.8, wet = clamp(N[6] * (1 + L.dr * 0.7), 0.02, 0.9), dt = L.dt, dr = L.dr, know = L.know;
-    // Where the ten-day forecast still reaches, let it speak.
-    const ds = f?.days.filter((d) => d.date >= from && d.date <= to) ?? []; const k = (ds.length / 7) * 0.75;
-    if (k > 0.1) { const H = ds.reduce((s, d) => s + d.hi, 0) / ds.length, Lo = ds.reduce((s, d) => s + d.lo, 0) / ds.length, W = ds.reduce((s, d) => s + d.p1, 0) / ds.length; hi += (H - hi) * k; lo += (Lo - lo) * k; wet += (W - wet) * k; dt = hi - N[0]; dr = wet / Math.max(0.03, N[6]) - 1; know = Math.max(know, 0.45 + k * 0.45); }
-    const sdT = Math.max(1.2, (N[3] - N[2]) / 2.56 / 2.2), mm = N[6] * N[7] * 7 * (1 + dr);
-    out.push({ from, to, lead: i, hi, lo, hi0: N[2] + dt * 0.8, hi1: N[3] + dt * 0.8, lo0: N[4] + dt * 0.6, lo1: N[5] + dt * 0.6, wet, wetDays: wet * 7, mm, gust: N[9], cloud: N[10], dt, dr, warm: clamp(cdf(dt / sdT), 0.1, 0.9), wetter: clamp(cdf(dr / 0.55), 0.12, 0.88), know });
-  }
-  return out;
-}
-
-export interface Trip { id: string; days: number; hi: number; lo: number; hi0: number; hi1: number; wet: number; dry: number; dt: number; dr: number; know: number; gust: number; cloud: number }
-/** One place over any dates you like. */
-export function trip(c: Climate, id: string, from: string, to: string, today: string, lr?: LongRange | null, f?: Forecast | null): Trip {
-  const days = Math.max(1, Math.round((ms(to) - ms(from)) / D) + 1), rows = Array.from({ length: days }, (_, i) => {
-    const date = iso(ms(from) + i * D), N = normal(c, id, date), L = lean(c, id, date, today, lr), d = f?.days.find((x) => x.date === date);
-    return d ? { hi: d.hi, lo: d.lo, a: d.hi0, b: d.hi1, wet: d.p1, dt: d.hi - N[0], dr: d.p1 / Math.max(0.03, N[6]) - 1, know: 0.8, g: d.g, c: d.c } : { hi: N[0] + L.dt, lo: N[1] + L.dt * 0.8, a: N[2] + L.dt, b: N[3] + L.dt, wet: clamp(N[6] * (1 + L.dr * 0.7), 0.02, 0.9), dt: L.dt, dr: L.dr, know: L.know, g: N[9], c: N[10] };
+/** One day far ahead: what it usually brings there, leaned as far as the hints can be trusted. */
+export interface Far { date: string; hi: number; lo: number; hi0: number; hi1: number; /** chance of at least 1 mm */ wet: number; mm: number; g: number; c: number; dt: number; dr: number; /** 0 only the calendar, 1 a good forecast */ know: number }
+/** Every day from tomorrow on. The ten-day forecast speaks where it reaches, then hands over. */
+export function daysAhead(c: Climate, id: string, today: string, n: number, lr?: LongRange | null, f?: Forecast | null): Far[] {
+  return Array.from({ length: n }, (_, i) => {
+    const date = iso(ms(today) + (i + 1) * D), N = normal(c, id, date), L = lean(c, id, date, today, lr), d = f?.days.find((x) => x.date === date), k = d ? (i < 5 ? 0.9 : i < 8 ? 0.7 : 0.45) : 0, mix = (a: number, b: number | undefined) => a + ((b ?? a) - a) * k;
+    const wet = clamp(N[6] * (1 + L.dr * 0.7), 0.02, 0.9), hi = mix(N[0] + L.dt, d?.hi), lo = mix(N[1] + L.dt * 0.8, d?.lo), w = mix(wet, d?.p1);
+    return { date, hi, lo, hi0: mix(N[2] + L.dt * 0.8, d?.hi0), hi1: mix(N[3] + L.dt * 0.8, d?.hi1), wet: w, mm: mix(wet * N[7], d?.mm), g: mix(N[9], d?.g), c: mix(N[10], d?.c), dt: hi - N[0], dr: w / Math.max(0.03, N[6]) - 1, know: d ? Math.max(L.know, k) : L.know };
   });
-  const m = (k: keyof (typeof rows)[0]) => rows.reduce((s, r) => s + r[k], 0) / days;
-  return { id, days, hi: m('hi'), lo: m('lo'), hi0: Math.min(...rows.map((r) => r.a)), hi1: Math.max(...rows.map((r) => r.b)), wet: m('wet'), dry: days * (1 - m('wet')), dt: m('dt'), dr: m('dr'), know: m('know'), gust: m('g'), cloud: m('c') };
 }
 
-const tenth = (x: number) => Math.round(x);
-export const leanWord = (dt: number, dr: number): string => {
-  const a = dt >= 1.2 ? 'warmer' : dt >= 0.45 ? 'a touch warmer' : dt <= -1.2 ? 'cooler' : dt <= -0.45 ? 'a touch cooler' : '', b = dr >= 0.2 ? 'wetter' : dr >= 0.08 ? 'a little wetter' : dr <= -0.2 ? 'drier' : dr <= -0.08 ? 'a little drier' : '';
-  return a && b ? `${a} and ${b} than usual` : a || b ? `${a || b} than usual` : 'about as usual';
-};
-export function weekBrief(w: Week, before?: Week): string {
-  const x = w.wetDays, a = Math.floor(x), r = x - a, wd = r < 0.25 ? `${a}` : r > 0.75 ? `${a + 1}` : `${a} or ${a + 1}`, dry2 = Math.round(((1 - w.wet) ** 2 * 100) / 5) * 5, out: string[] = [];
-  out.push(x < 0.6 ? 'Rain is unusual at this time of year.' : `Expect ${wd} wet day${wd === '1' ? '' : 's'}, ${w.mm < 5 ? 'under 5' : `about ${Math.round(w.mm / 5) * 5}`} mm between them. The weekend has a ${dry2}% chance of staying dry on both days.`);
-  out.push(`The hottest afternoon could reach ${tenth(w.hi1)}°, the coolest only ${tenth(w.hi0)}°.`);
-  const step = before ? w.hi - before.hi : 0; if (Math.abs(step) >= 1) out.push(`A step ${step > 0 ? 'warmer' : 'cooler'} than the week before.`);
-  if (w.gust >= 45) out.push(`Gusts usually reach ${Math.round(w.gust / 5) * 5} km/h.`);
-  const s = leanWord(w.dt, w.dr), hot = Math.round(w.warm * 20) * 5, wet = Math.round(w.wetter * 20) * 5;
-  if (s !== 'about as usual') { const t = Math.abs(hot - 50) >= 10 ? `${Math.max(hot, 100 - hot)}% chance it runs ${hot > 50 ? 'warmer' : 'cooler'} than normal` : '', q = Math.abs(wet - 50) >= 10 ? `${Math.max(wet, 100 - wet)}% chance it is ${wet > 50 ? 'wetter' : 'drier'}` : ''; out.push(t || q ? `${[t, q].filter(Boolean).join(', and ')}.` : `Leans ${s}, barely.`); }
-  return out.join(' ');
+/** Any run of days, summed up. */
+export interface Stretch { i: number; n: number; from: string; to: string; hi: number; lo: number; hi0: number; hi1: number; wetDays: number; mm: number; g: number; c: number; dt: number; dr: number; know: number; /** how good it is to be there, and the four parts of that */ score: number; parts: [dry: number, warm: number, calm: number, clear: number] }
+/** Out of doors: dry, 23 to 29 in the afternoon, little wind, some sun. */
+const comfort = (hi: number) => (hi < 23 ? clamp(1 - (23 - hi) / 18, 0, 1) : hi > 29 ? clamp(1 - (hi - 29) / 9, 0, 1) : 1);
+export function stretch(days: Far[], i: number, n: number): Stretch {
+  const r = days.slice(i, i + n), m = (f: (d: Far) => number) => r.reduce((s, d) => s + f(d), 0) / r.length;
+  const parts: Stretch['parts'] = [0.42 * m((d) => 1 - d.wet), 0.33 * m((d) => comfort(d.hi)), 0.13 * m((d) => clamp((70 - d.g) / 45, 0, 1)), 0.12 * m((d) => 1 - d.c / 100)];
+  return { i, n: r.length, from: r[0].date, to: r.at(-1)!.date, hi: m((d) => d.hi), lo: m((d) => d.lo), hi0: Math.min(...r.map((d) => d.hi0)), hi1: Math.max(...r.map((d) => d.hi1)), wetDays: r.reduce((s, d) => s + d.wet, 0), mm: r.reduce((s, d) => s + d.mm, 0), g: m((d) => d.g), c: m((d) => d.c), dt: m((d) => d.dt), dr: m((d) => d.dr), know: m((d) => d.know), score: parts.reduce((a, b) => a + b, 0), parts };
+}
+/** Every run of `n` days in a row, and the one worth travelling for. */
+export function stretches(days: Far[], n = 15): { all: Stretch[]; best: Stretch } {
+  const all = Array.from({ length: Math.max(1, days.length - n + 1) }, (_, i) => stretch(days, i, n)); return { all, best: all.reduce((a, b) => (b.score > a.score + 1e-6 ? b : a)) };
+}
+
+/** The month that holds most of it. */
+export const mainMonth = (s: Stretch): string => month(iso((ms(s.from) + ms(s.to)) / 2));
+/** What sets a run of days apart from the rest of what is on the chart. */
+export function why(s: Stretch, all: Stretch[], best: Stretch): string {
+  const avg = (f: (x: Stretch) => number) => all.reduce((a, x) => a + f(x), 0) / all.length, gain = s.parts.map((p, k) => p - avg((x) => x.parts[k])), hotter = s.hi > avg((x) => x.hi);
+  const good = tr(['less rain', hotter ? 'warmer afternoons' : 'milder afternoons', 'less wind', 'clearer skies'], ['menos lluvia', hotter ? 'tardes más cálidas' : 'tardes más templadas', 'menos viento', 'cielos más despejados']), bad = tr(['more rain', hotter ? 'more heat' : 'cooler afternoons', 'more wind', 'more cloud'], ['más lluvia', hotter ? 'más calor' : 'tardes más frescas', 'más viento', 'más nubes']);
+  const list = (w: string[]) => (w.length > 1 ? `${w[0]} ${tr('and', 'y')} ${w[1]}` : w[0]), pick = (sign: 1 | -1) => gain.map((g, k) => ({ g: g * sign, k })).filter((x) => x.g > 0.006).sort((a, b) => b.g - a.g).slice(0, 2).map((x) => (sign > 0 ? good : bad)[x.k]), up = pick(1), down = pick(-1);
+  if (s.i === best.i) return up.length ? tr(`Picked for ${list(up)}.`, `Se destacan por ${list(up)}.`) : tr('These months are much alike here, so go whenever suits you.', 'Estos meses se parecen mucho acá: andá cuando te quede cómodo.');
+  return best.score - s.score < 0.012 ? tr('Nearly as good as the best 15 days.', 'Casi tan buenos como los mejores 15 días.') : down.length ? tr(`Expect ${list(down)} than in the best 15 days.`, `Esperá ${list(down)} que en los mejores 15 días.`) : tr('A little behind the best 15 days.', 'Un poco por detrás de los mejores 15 días.');
+}
+
+/** "Warmer and a little wetter than usual", or null when there is nothing to say. */
+export function leanWord(dt: number, dr: number): string | null {
+  const a = dt >= 1.2 ? tr('warmer', 'más cálido') : dt >= 0.45 ? tr('a touch warmer', 'apenas más cálido') : dt <= -1.2 ? tr('cooler', 'más fresco') : dt <= -0.45 ? tr('a touch cooler', 'apenas más fresco') : '', b = dr >= 0.2 ? tr('wetter', 'más lluvioso') : dr >= 0.08 ? tr('a little wetter', 'algo más lluvioso') : dr <= -0.2 ? tr('drier', 'más seco') : dr <= -0.08 ? tr('a little drier', 'algo más seco') : '';
+  return a || b ? `${[a, b].filter(Boolean).join(tr(' and ', ' y '))} ${tr('than usual', 'que lo normal')}` : null;
 }
