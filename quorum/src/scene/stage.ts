@@ -29,7 +29,7 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; this.renderer.setClearColor(0, 0); this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false;
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(1536, 1536); const c = this.sun.shadow.camera; c.left = -22; c.right = 22; c.top = 18; c.bottom = -14; c.near = 1; c.far = 120; this.sun.shadow.bias = -0.0012; this.sun.shadow.normalBias = 0.05;
     this.scene.add(this.sun, this.sun.target, this.amb); this.sun.target.position.set(0, 1, -8);
-    // Clouds: loose clusters, like the sources themselves
+    // Clouds: loose clusters
     const r = rng(77), bits: Stage['clouds']['bits'] = []; let n = 0;
     for (let i = 0; i < 26; i++) { const high = i % 2 === 0, puffs: [number, number, number, number][] = [], q = 5 + Math.floor(r() * 5); for (let j = 0; j < q; j++) { const u = (j / (q - 1)) * 2 - 1; puffs.push([u * 1.9 + (r() - 0.5) * 0.3, (1 - u * u) * 0.55 + r() * 0.3, (r() - 0.5) * 0.9, 0.52 + (1 - u * u) * 0.42 + r() * 0.16]); n++; } bits.push({ x: (r() - 0.5) * 72, y: high ? 14.2 + r() * 2.4 : 4 + r() * 1.7, z: high ? -6 - r() * 8 : -44 - r() * 12, s: high ? 1.3 + r() * 0.9 : 1.1 + r() * 0.8, v: 0.5 + r(), puffs }); }
     const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), ink('cloud', { flat: false, haze: 0.35 }), n); m.frustumCulled = false; this.clouds = { m, bits }; this.scene.add(m);

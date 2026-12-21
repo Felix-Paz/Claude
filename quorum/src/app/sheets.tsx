@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { APP, IMPERIAL, METRIC, dateWord, deg, degrees, pct, tr, windNum, windUnit, type Prefs } from '../engine/words';
-import { verdictWord } from '../engine/brief';
+import { APP, IMPERIAL, METRIC, deg, degrees, pct, tr, type Prefs } from '../engine/words';
 import type { Place } from '../engine/places';
-import { SOURCES } from '../data/sources';
 import { search, type Found } from '../data/openmeteo';
-import { leadBucket } from '../engine/skill';
-import { add, book, choose, forecast, forecastFor, load, makeFirst, move, place, placeId, places, raw, remove, score, settings, sheet, still, type Score, type Settings as Chosen } from './store';
+import { add, choose, forecastFor, load, makeFirst, move, place, placeId, places, raw, remove, score, settings, sheet, still, type Settings as Chosen } from './store';
 import { Cross, Down, Mark, SkyIcon } from './icons';
 import { cls } from './shared';
 import { airAt, themeAt, theStage } from './Poster';
@@ -45,21 +42,6 @@ export function Places() {
 }
 const Tri = ({ down }: { down?: boolean }) => <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden style={{ transform: down ? 'rotate(180deg)' : '' }}><path d="M10 4.2 17 14H3Z" fill="currentColor" stroke="currentColor" stroke-width={2} stroke-linejoin="round" /></svg>;
 
-function Board({ s }: { s: Score }) {
-  const [i, set] = useState(0), W = windUnit(), MS = [{ k: 'rain', tab: tr('Rain', 'Lluvia'), say: tr('How wrong the chance of rain was, on average, one day ahead. 0 is perfect.', 'Cuánto se equivocó la probabilidad de lluvia, en promedio, con un día de anticipación. 0 es perfecto.'), f: (x: number) => (x * 100).toFixed(0) }, { k: 't', tab: tr('Temperature', 'Temperatura'), say: tr('Average miss one day ahead, in degrees.', 'Error promedio con un día de anticipación, en grados.'), f: (x: number) => degrees(x, 1) }, { k: 'wind', tab: tr('Wind', 'Viento'), say: tr(`Average miss one day ahead, in ${W}.`, `Error promedio con un día de anticipación, en ${W}.`), f: (x: number) => (windNum(x * 10) / 10).toFixed(1).replace('.', tr('.', ',')) }] as const;
-  const M = MS[i], rows = Object.entries(s[M.k]).filter(([k, a]) => a[1] != null && k !== 'median of all').map(([k, a]) => ({ k, v: a[1]! })).sort((a, b) => a.v - b.v), top = Math.max(...rows.map((r) => r.v)), nm = (k: string) => (k === 'QUORUM' ? APP : k === 'mean of all' ? tr('Plain average', 'Promedio simple') : SOURCES.find((x) => x.id === k)?.name ?? k);
-  return (
-    <><div class="seg" role="group" aria-label={tr('What to compare', 'Qué comparar')}>{MS.map((m, j) => <button key={m.k} type="button" aria-pressed={i === j} onClick={() => set(j)}>{m.tab}</button>)}</div>
-      <p>{M.say} {tr('Shorter is better.', 'Más corto es mejor.')}</p>
-      <ol class="board">{rows.map((r) => <li key={r.k} class={cls(r.k === 'QUORUM' && 'me')}><span>{nm(r.k)}</span><span class="bar"><i style={{ width: `${(r.v / top) * 100}%` }} /></span><b>{M.f(r.v)}</b></li>)}</ol></>
-  );
-}
-/** Who carries the vote at this place, for tomorrow afternoon. */
-function Votes() {
-  const b = book.value, f = forecast.value, p = place.value, [i, set] = useState(0); if (!b || !f) return null; const V = [['t', tr('Temperature', 'Temperatura')], ['rd', tr('Rain', 'Lluvia')], ['w', tr('Wind', 'Viento')]] as const, ids = f.voices.map((v) => v.id), w = b.votes(V[i][0], leadBucket(30), p.station ?? '', 2, ids), rows = ids.map((id, k) => ({ id, w: w[k] })).sort((a, z) => z.w - a.w), top = rows[0]?.w || 1;
-  return <><div class="seg" role="group" aria-label={tr('Vote for', 'Voto para')}>{V.map(([k, n], j) => <button key={k} type="button" aria-pressed={i === j} onClick={() => set(j)}>{n}</button>)}</div><ol class="board votes2">{rows.map((r) => <li key={r.id}><span>{SOURCES.find((s) => s.id === r.id)?.name ?? r.id}</span><span class="bar"><i style={{ width: `${(r.w / top) * 100}%` }} /></span><b>{r.w < 0.005 ? '0' : Math.max(1, Math.round(r.w * 100))}%</b></li>)}</ol></>;
-}
-
 /** One choice out of a few. */
 function Pick<T extends string | number>({ name, value, of, set }: { name: string; value: T | null; of: [T, string][]; set: (v: T) => void }) {
   return <div class="set-row"><span>{name}</span><div class="seg" role="group" aria-label={name}>{of.map(([v, n]) => <button key={v} type="button" aria-pressed={value === v} onClick={() => set(v)}>{n}</button>)}</div></div>;
@@ -79,28 +61,23 @@ export function Settings() {
           <Pick name={tr('Place', 'Lugar')} value={s.openPlace} of={[['first', places.value[0].name], ['last', tr('Last seen', 'El último')]]} set={set('openPlace')} />
           <Pick name={tr('Screen', 'Pantalla')} value={s.openTab} of={[['now', tr('Now', 'Ahora')], ['rain', tr('Rain', 'Lluvia')], ['days', tr('Days', 'Días')], ['ahead', tr('Ahead', 'Meses')]]} set={set('openTab')} />
           <div class="set-row"><span>{tr('Moving landscape', 'Paisaje en movimiento')}</span><button type="button" class="switch" role="switch" aria-checked={!s.still} aria-label={tr('Moving landscape', 'Paisaje en movimiento')} onClick={() => choose({ still: !s.still })}><i /></button></div></section>
-        <button type="button" class="next" onClick={() => (sheet.value = 'about')}><Mark size={46} /><span><b>{tr('How it works', 'Cómo funciona')}</b><small>{tr('The vote, the track record, every source', 'El voto, los aciertos, cada fuente')}</small></span><Down /></button>
+        <button type="button" class="next" onClick={() => (sheet.value = 'about')}><Mark size={46} /><span><b>{tr('How it works', 'Cómo funciona')}</b><small>{tr('In half a minute', 'En medio minuto')}</small></span><Down /></button>
       </div>
     </Sheet>
   );
 }
 
 export function About() {
-  const s = score.value, f = forecast.value, on = new Set(f?.voices.map((v) => v.id)), p = place.value;
+  const miss = score.value?.t.QUORUM?.[1];
   return (
     <Sheet title={tr('How it works', 'Cómo funciona')} back={() => (sheet.value = 'settings')}>
       <div class="col">
-        <div class="brandline"><Mark size={64} /><p>{tr(`Every weather service gets it wrong somewhere. ${APP} asks all of them, remembers who was right, and lets the good ones count for more.`, `Todos los servicios del tiempo se equivocan en algún lado. ${APP} les pregunta a todos, recuerda quién acertó y deja que los buenos pesen más.`)}</p></div>
-        <section><h2>{tr('From many forecasts to one', 'De muchos pronósticos a uno')}</h2>
-          <ol class="steps">{([[tr('Ask', 'Preguntar'), tr('Models from ten weather centres, plus the services behind popular apps. Each is asked only when it has something new to say.', 'Modelos de diez centros meteorológicos, más los servicios detrás de apps conocidas. A cada uno se le pregunta solo cuando tiene algo nuevo.')],
-            [tr('Correct', 'Corregir'), tr('If a source always runs two degrees warm in San Isidro on summer mornings, those two degrees come off first.', 'Si una fuente siempre se pasa dos grados en San Isidro en las mañanas de verano, esos dos grados se descuentan primero.')],
-            [tr('Vote', 'Votar'), tr('Each source gets a vote sized by its record at that place, that hour and that kind of weather. Sources that copy each other share one vote. A bad one drops to almost nothing.', 'Cada fuente vota según sus aciertos en ese lugar, a esa hora y con ese tipo de tiempo. Las que se copian entre sí comparten un voto. Una mala queda casi en cero.')],
-            [tr('Check', 'Revisar'), tr('Every hour, airport reports say what really happened. Each source’s record is updated and old results fade, so the vote keeps up with the season.', 'Cada hora, los informes de los aeropuertos dicen qué pasó de verdad. Los aciertos se actualizan y los viejos se van borrando, así el voto acompaña la estación.')]] as const).map(([a, b]) => <li key={a}><b>{a}</b><p>{b}</p></li>)}</ol></section>
-        {s && <section><h2>{tr('Does it work?', '¿Funciona?')}</h2><p>{tr(`Tested on forecasts issued between ${dateWord(s.from)} and ${dateWord(s.to)} at ${s.stations} airports, always scoring days it had not yet learned from.`, `Probado con pronósticos emitidos entre el ${dateWord(s.from)} y el ${dateWord(s.to)} en ${s.stations} aeropuertos, siempre sobre días de los que todavía no había aprendido.`)}</p><Board s={s} /><p class="fine">{tr(`Past a week the sources know little and ${APP} does no better than their average.`, `Más allá de una semana las fuentes saben poco y ${APP} no mejora su promedio.`)}</p></section>}
-        <section><h2>{tr(`Who counts at ${p.name}`, `Quién pesa en ${p.name}`)}</h2><p>{tr('Share of the vote for tomorrow afternoon, once each source’s habits have been corrected.', 'Parte del voto para mañana a la tarde, ya corregidas las mañas de cada fuente.')}</p><Votes /></section>
-        <section><h2>{tr('How rain is worded', 'Las palabras para la lluvia')}</h2><dl class="words">{([['Yes', tr('93% or more', '93% o más')], ['Very likely', tr('78 to 93%', '78 a 93%')], ['Probably', tr('58 to 78%', '58 a 78%')], ['Maybe', tr('32 to 58%', '32 a 58%')], ['Unlikely', tr('12 to 32%', '12 a 32%')], ['No', tr('under 12%', 'menos de 12%')], ['Barely', tr('drops are likely, but probably less than 1 mm', 'es probable que caigan gotas, pero menos de 1 mm')]] as const).map(([a, b]) => <div key={a}><dt>{verdictWord(a)}</dt><dd>{b}</dd></div>)}</dl></section>
-        <section><h2>{tr('Sources', 'Fuentes')}</h2><ul class="srcs">{SOURCES.map((x) => <li key={x.id} class={cls(!on.has(x.id) && 'off')}><b>{x.name}</b><span>{tr(x.note, x.es[1])}{on.has(x.id) ? '' : tr(' Not connected right now.', ' Sin conexión por ahora.')}</span></li>)}</ul></section>
-        <section><h2>{tr('Credits', 'Créditos')}</h2><p class="fine">{tr('Model data by', 'Datos de modelos de')} <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). SMN WRF, Servicio Meteorológico Nacional (CC BY 2.5 AR). Yr, MET Norway (CC BY 4.0). {tr('Airport reports from NOAA. Climate from ERA5, Copernicus Climate Change Service. Type: Truculenta and Archivo by Omnibus-Type, Buenos Aires. For personal use. For warnings that matter, check your national weather service.', 'Informes de aeropuertos de la NOAA. Clima de ERA5, Copernicus Climate Change Service. Tipografías: Truculenta y Archivo, de Omnibus-Type, Buenos Aires. Para uso personal. Por alertas que importan, consultá al servicio meteorológico nacional.')}</p></section>
+        <div class="brandline"><Mark size={64} /><p>{tr(`Every forecast is wrong somewhere. ${APP} learns which ones to believe, and gives you one answer.`, `Todos los pronósticos fallan en algún lado. ${APP} aprende a cuáles creerles y te da una sola respuesta.`)}</p></div>
+        <ol class="steps">{([[tr('It gathers', 'Junta'), tr('Forecasts from weather centres around the world, several times a day.', 'Pronósticos de centros meteorológicos de todo el mundo, varias veces por día.')],
+          [tr('It checks', 'Revisa'), tr('Every hour it looks at what really happened at the nearest airport.', 'Cada hora mira qué pasó de verdad en el aeropuerto más cercano.')],
+          [tr('It learns', 'Aprende'), tr('Whoever gets your place right counts for more. Whoever keeps missing stops counting.', 'El que acierta en tu lugar pesa más. El que falla seguido deja de contar.')]] as const).map(([a, b]) => <li key={a}><b>{a}</b><p>{b}</p></li>)}</ol>
+        {miss != null && <section><h2>{tr('How close it gets', 'Cuánto se acerca')}</h2><p>{tr(`In tests, its temperature a day ahead was off by ${degrees(miss, 1)} on average.`, `En las pruebas, su temperatura con un día de anticipación erró ${degrees(miss, 1)} en promedio.`)}</p></section>}
+        <section><h2>{tr('Credits', 'Créditos')}</h2><p class="fine">{tr('Forecast data by', 'Datos de pronóstico de')} <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), SMN Argentina (CC BY 2.5 AR), MET Norway (CC BY 4.0), Pirate Weather, Visual Crossing, <a href="https://www.weatherapi.com/">WeatherAPI.com</a>, Tomorrow.io, Weatherbit, OpenWeather. {tr('Airport reports from NOAA. Climate from ERA5, Copernicus Climate Change Service. Type: Truculenta and Archivo by Omnibus-Type, Buenos Aires. For warnings that matter, check your national weather service.', 'Informes de aeropuertos de la NOAA. Clima de ERA5, Copernicus Climate Change Service. Tipografías: Truculenta y Archivo, de Omnibus-Type, Buenos Aires. Por alertas que importan, consultá al servicio meteorológico nacional.')}</p></section>
       </div>
     </Sheet>
   );

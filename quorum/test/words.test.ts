@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { SkillBook } from '../src/engine/skill';
 import { fuse, type Forecast, type Voice } from '../src/engine/fuse';
-import { dayBrief, headline, rainAnswer, restOfDay, verdictTitle, verdictWord, voteLine } from '../src/engine/brief';
+import { dayBrief, headline, rainAnswer, restOfDay, verdictTitle, verdictWord } from '../src/engine/brief';
 import { daysAhead, stretches, why, type Climate } from '../src/engine/outlook';
 import { amount, clock, dates, deg, gusts, height, IMPERIAL, join, METRIC, rain, snow, tick, usePrefs, when, wind, type Prefs } from '../src/engine/words';
 
@@ -31,7 +31,7 @@ const start = Date.UTC(2026, 11, 21, 3) / 1000, row = (f: (h: number) => number)
 const voice = (id: string, p: (h: number) => number): Voice => ({ id, name: id, kind: 'physics', made: start, v: { t: row((h) => 24 + 6 * Math.sin(((h - 9) / 24) * 2 * Math.PI)), p: row(p), w: row(() => 12), g: row(() => 30), wd: row(() => 90), rh: row(() => 60), c: row(() => 40) } });
 const cast = (f: (i: number) => (h: number) => number, hour = 10): Forecast => fuse(where, start, start + hour * 3600, ['ecmwf', 'gfs', 'icon', 'gem', 'ukmo'].map((id, i) => voice(id, f(i))), new SkillBook(), null);
 const skies = [cast(() => () => 0), cast(() => (h) => (h > 14 && h < 22 ? 3 : 0)), cast((i) => (h) => (i < 2 && h > 40 && h < 46 ? 1 : 0)), cast(() => (h) => (h % 24 > 18 ? 6 : 0), 22), cast((i) => (h) => (h > 60 && h < 90 ? i * 2 : 0), 0)];
-const said = (f: Forecast) => [headline(f), restOfDay(f), ...f.days.flatMap((d, i) => { const a = rainAnswer(f, d, i ? undefined : f.now); return [dayBrief(f, d), voteLine(d), verdictWord(a.verdict), ...Object.entries(a).filter(([k, x]) => k !== 'verdict' && typeof x === 'string').map(([, x]) => x as string)]; })].filter(Boolean);
+const said = (f: Forecast) => [headline(f), restOfDay(f), ...f.days.flatMap((d, i) => { const a = rainAnswer(f, d, i ? undefined : f.now); return [dayBrief(f, d), verdictWord(a.verdict), ...Object.entries(a).filter(([k, x]) => k !== 'verdict' && typeof x === 'string').map(([, x]) => x as string)]; })].filter(Boolean);
 
 describe('both languages', () => {
   it('says something whole in every setting', () => {
@@ -54,4 +54,13 @@ describe('the best fifteen days', () => {
   it('starts tomorrow and is fifteen in a row', () => { expect(days[0].date).toBe('2026-12-22'); expect(best.n).toBe(15); expect(all).toHaveLength(77); expect((Date.parse(best.to) - Date.parse(best.from)) / 864e5).toBe(14); });
   it('finds the dry mild spell', () => { expect(best.from >= '2027-02-10' && best.to <= '2027-03-12').toBe(true); expect(best.wetDays).toBeLessThan(3); expect(all.every((s) => s.score <= best.score + 1e-6)).toBe(true); });
   it('says why', () => { expect(why(best, all, best)).toMatch(/^Picked for less rain and/); expect(why(all[0], all, best)).toMatch(/^Expect .*more rain/); set({ lang: 'es' }); expect(why(best, all, best)).toMatch(/^Se destacan por menos lluvia y/); });
+});
+
+describe('the front page agrees with itself', () => {
+  // Rain that is spread out, short, or running past midnight, seen from every third hour of the first three days.
+  const shapes = [(i: number) => (h: number) => (h < 9 ? (i < 2 ? 1.5 : 0) : h > 30 && h < 40 ? 3 : 0), (i: number) => (h: number) => ((h + i * 5) % 17 < 3 ? 0.8 : 0), () => (h: number) => (h > 18 && h < 32 ? 2 : 0), (i: number) => (h: number) => (i % 2 && h > 12 && h < 16 ? 4 : 0)];
+  const all = shapes.flatMap((s) => Array.from({ length: 24 }, (_, k) => cast(s, k)));
+  it('never calls a day dry when rain today is a real possibility', () => { for (const f of all) if (f.days[0].pLeft >= 0.45) expect(`${headline(f)} (${f.days[0].pLeft.toFixed(2)})`).not.toMatch(/^Dry|tomorrow/); });
+  it('gives the same end and amount on Now and Rain', () => { for (const f of all) { const a = rainAnswer(f, f.days[0], f.now), end = /until (?:about )?(\d\d:\d\d)/, x = end.exec(a.line)?.[1], y = end.exec(headline(f))?.[1]; if (x && y && a.window!.from <= f.now) expect(x).toBe(y); } });
+  it('speaks for itself, never for its sources', () => { for (const f of [...skies, ...all]) for (const s of said(f)) expect(s).not.toMatch(/source|vote/i); });
 });

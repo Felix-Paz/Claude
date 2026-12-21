@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { leanWord, stretch, why, type Far, type Stretch } from '../engine/outlook';
-import { cap, dates, deg, degrees, month, prefs, rain, tempNum, tr, windNum, windUnit } from '../engine/words';
-import { ahead, climate, far, farPick, horizon, place, placeId, shownStretch, tab, today } from './store';
+import { cap, dates, deg, month, prefs, rain, tempNum, tr, windNum, windUnit } from '../engine/words';
+import { ahead, climate, farPick, horizon, place, placeId, shownStretch, tab, today } from './store';
 import { cls, heat } from './shared';
 import { WetDays, curve, useWidth } from './charts';
 import { Down } from './icons';
@@ -59,14 +59,14 @@ function Months({ a }: { a: View }) {
 }
 
 const SEASONS = () => tr(['summer', 'autumn', 'winter', 'spring'], ['verano', 'otoño', 'invierno', 'primavera']);
-/** What the Pacific has meant for this place, this season and the next. */
+/** What the Pacific usually does to this place, in this season or the next. */
 function pacific(): string | null {
-  const c = climate.value!, p = place.value, e = c.places[p.id].enso, n = c.nino.at(-1)![1], m = +today.value.slice(5, 7) - 1, s = m === 11 || m < 2 ? 0 : m < 5 ? 1 : m < 8 ? 2 : 3; if (Math.abs(n) < 0.5 || !e.some((x) => x.rHi || x.rRain)) return null;
-  const strong = Math.abs(n) >= 1.5, name = n > 0 ? 'El Niño' : 'La Niña', word = tr(`${strong ? `A strong ${name}` : name} is under way.`, `${name} está activo${strong ? ' y es fuerte' : ''}.`);
-  const say = (i: number) => { const x = e[i], r = Math.round((Math.abs(x.rain * n) * 100) / 5) * 5, wet = Math.abs(x.rRain) >= 0.15 && r >= 5, warm = Math.abs(x.rHi) >= 0.15 && Math.abs(x.hi * n) >= 0.25, q = SEASONS()[i]; return !wet && !warm ? tr(`no clear change in ${q}`, `ningún cambio claro en ${q}`) : [wet && tr(`about ${r}% ${x.rain * n > 0 ? 'more' : 'less'} rain`, `cerca de ${r}% ${x.rain * n > 0 ? 'más' : 'menos'} de lluvia`), warm && tr(`days ${degrees(x.hi * n, 1)} ${x.hi * n > 0 ? 'warmer' : 'cooler'}`, `días ${degrees(x.hi * n, 1)} más ${x.hi * n > 0 ? 'cálidos' : 'frescos'}`)].filter(Boolean).join(tr(' and ', ' y ')) + tr(` in ${q}`, ` en ${q}`); };
-  const quiet = (i: number) => say(i) === tr(`no clear change in ${SEASONS()[i]}`, `ningún cambio claro en ${SEASONS()[i]}`), nx = (s + 1) % 4;
-  if (quiet(s) && quiet(nx)) return `${word} ${tr(`In ${p.name} that has made no clear difference in ${SEASONS()[s]} or ${SEASONS()[nx]}.`, `En ${p.name} eso no hizo una diferencia clara en ${SEASONS()[s]} ni en ${SEASONS()[nx]}.`)}`;
-  return `${word} ${tr(`In ${p.name} that has usually meant ${say(s)}, and ${say(nx)}.`, `En ${p.name} eso suele traer ${say(s)}, y ${say(nx)}.`)}`;
+  const c = climate.value!, e = c.places[place.value.id].enso, n = c.nino.at(-1)![1], m = +today.value.slice(5, 7) - 1, s = m === 11 || m < 2 ? 0 : m < 5 ? 1 : m < 8 ? 2 : 3; if (Math.abs(n) < 0.5) return null;
+  for (const i of [s, (s + 1) % 4]) {
+    const x = e[i], wet = Math.abs(x.rRain) >= 0.15 && Math.abs(x.rain * n) >= 0.05 && (x.rain * n > 0 ? tr('more rain', 'más lluvia') : tr('less rain', 'menos lluvia')), warm = Math.abs(x.rHi) >= 0.15 && Math.abs(x.hi * n) >= 0.25 && (x.hi * n > 0 ? tr('warmer days', 'días más cálidos') : tr('cooler days', 'días más frescos')), all = [wet, warm].filter(Boolean).join(tr(' and ', ' y ')), name = n > 0 ? 'El Niño' : 'La Niña';
+    if (all) return tr(`This is ${n > 0 ? 'an' : 'a'} ${name} year, which usually brings ${all} here in ${SEASONS()[i]}.`, `Es un año de ${name}, que acá suele traer ${all} en ${SEASONS()[i]}.`);
+  }
+  return null;
 }
 
 export function Ahead() {
@@ -91,9 +91,8 @@ export function Ahead() {
       </section>
       <section><h2>{tr('Month by month', 'Mes a mes')}</h2><Months a={a} /></section>
       <section class="alt"><h2>{tr('How far to trust this', 'Cuánto confiar en esto')}</h2>
-        <p>{tr(`The first ten days are a real forecast. After that nobody can name the weather on a given day, so this shows what the last ${added ? 'ten' : 'thirty'} years brought here in each week${far.value[p.id]?.weekly.length ? ', leaned a little by the European Centre’s long-range models' : ''}.`, `Los primeros diez días son un pronóstico de verdad. Después nadie puede decir cómo va a estar un día puntual, así que esto muestra lo que trajo acá cada semana en los últimos ${added ? 'diez' : 'treinta'} años${far.value[p.id]?.weekly.length ? ', apenas corregido por los modelos de largo plazo del Centro Europeo' : ''}.`)}</p>
-        {said && <p>{said}</p>}
-        <p>{tr('“Best” means dry first, then warm, then calm and clear.', '“Mejor” es primero seco, después templado, y después calmo y despejado.')}{p.ski ? tr(' For skiing, look at Snow.', ' Para esquiar, mirá Nieve.') : ''}</p>{p.ski && <button type="button" class="pill" onClick={() => (tab.value = 'snow')}>{tr('Open Snow', 'Abrir Nieve')}</button>}</section>
+        <p>{tr(`The first ten days are a real forecast. After that, this is what each week usually brings here, going by the last ${added ? 'ten' : 'thirty'} years.`, `Los primeros diez días son un pronóstico de verdad. Después, es lo que suele traer cada semana acá, según los últimos ${added ? 'diez' : 'treinta'} años.`)}{said && ` ${said}`}</p>
+        <p>{tr('“Best” means dry first, then warm, then calm.', '“Mejor” es primero seco, después templado y después calmo.')}{p.ski ? tr(' For skiing, look at Snow.', ' Para esquiar, mirá Nieve.') : ''}</p>{p.ski && <button type="button" class="pill" onClick={() => (tab.value = 'snow')}>{tr('Open Snow', 'Abrir Nieve')}</button>}</section>
     </>
   );
 }

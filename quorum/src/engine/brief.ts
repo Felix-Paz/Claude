@@ -2,8 +2,8 @@
 import type { Day, Forecast, Hour, Window } from './fuse';
 import { amount, cap, compass, dateWord, deg, degrees, gusts, hourOf, join, pct, rain, tr, weekday, when } from './words';
 
-/** "Two sources see far more, around 70 mm." */
-const tailLine = (t: { n: number; mm: number } | null): string[] => (t ? [tr(`${['No', 'One', 'Two', 'Three', 'Four'][t.n] ?? t.n} source${t.n === 1 ? ' sees' : 's see'} far more, around ${rain(t.mm)}.`, `${['Ninguna', 'Una', 'Dos', 'Tres', 'Cuatro'][t.n] ?? t.n} ${t.n === 1 ? 'fuente ve' : 'fuentes ven'} mucho más, cerca de ${rain(t.mm)}.`)] : []);
+/** When a cloudburst is possible but not likely: "There is a small chance of far more, around 70 mm." */
+const tailLine = (t: { mm: number } | null): string[] => (t ? [tr(`There is a small chance of far more, around ${rain(t.mm)}.`, `Con poca probabilidad, podría llegar a ${rain(t.mm)}.`)] : []);
 const an = (n: number) => (String(n)[0] === '8' || n === 11 || n === 18 ? 'an' : 'a');
 const chanceOf = (p: number, what: string, article = true) => tr(`${article ? an(pct(p)) + ' ' : ''}${pct(p)}% chance of ${what}`, `${pct(p)}% de probabilidad de ${what}`);
 const about = (t: string) => join(tr(`about ${t}`, `cerca de ${t}`));
@@ -34,13 +34,6 @@ export function verdictTitle(v: Verdict, date: string, ahead: number): string {
 }
 export const verdictWord = (v: Verdict): string => tr(v as string, ({ Yes: 'Sí', 'Very likely': 'Muy probable', Probably: 'Probable', Maybe: 'Puede ser', Unlikely: 'Poco probable', Barely: 'Apenas', No: 'No' } as Record<Verdict, string>)[v]);
 
-const count = (d: Day) => ({ yes: d.ballots.filter((b) => b.says >= 0.5).length, n: d.ballots.length });
-export function voteLine(d: Day, p = d.p): string {
-  const { yes, n } = count(d); if (n < 2) return '';
-  if (yes >= n * 0.4 && p < 0.2) return tr(`${yes} of ${n} sources have a few drops, which rarely come to anything here.`, `${yes} de ${n} fuentes ven unas gotas, que acá casi nunca se concretan.`); // corrected for what each one usually gets wrong
-  return yes === 0 ? tr(`None of the ${n} sources has rain.`, `Ninguna de las ${n} fuentes ve lluvia.`) : yes === n ? tr(`All ${n} sources have rain.`, `Las ${n} fuentes ven lluvia.`) : tr(`${yes} of ${n} sources ${yes === 1 ? 'has' : 'have'} rain.`, `${yes} de ${n} fuentes ${yes === 1 ? 've' : 'ven'} lluvia.`);
-}
-
 const skyWord = (c: number) => tr(['clear', 'mostly clear', 'partly cloudy', 'mostly cloudy', 'overcast'], ['despejado', 'casi despejado', 'algo nublado', 'bastante nublado', 'nublado'])[c < 18 ? 0 : c < 40 ? 1 : c < 65 ? 2 : c < 85 ? 3 : 4];
 export function windWord(w: number, g: number): string | null { const i = g >= 90 ? 0 : g >= 70 ? 1 : g >= 50 ? 2 : g >= 38 || w >= 24 ? 3 : -1; return i < 0 ? null : tr(['Violent', 'Very strong', 'Strong', 'Fresh'], ['violento', 'muy fuerte', 'fuerte', 'moderado'])[i]; }
 /** "Strong west wind, gusts to 65 km/h around 19:00." */
@@ -52,16 +45,17 @@ function carry(f: Forecast, d: Day, w: Window): [boolean, boolean] {
   return [w.from === d.at && !!before && before.to >= d.at && d.at > f.now, w.to >= d.at + 86400 && !!after && after.from <= d.at + 90000];
 }
 const onAndOff = (range: string) => tr(`Rain on and off, no clear hour for it yet, ${range}.`, `Lluvia por momentos, todavía sin una hora clara, ${range}.`), open = () => tr('Timing is still open.', 'El horario todavía no está claro.'), drops = () => tr('a few drops', 'unas gotas');
-export interface Answer { verdict: Verdict; p: number; line: string; range: string | null; window: Window | null }
+export interface Answer { verdict: Verdict; p: number; line: string; range: string | null; mm: [number, number]; window: Window | null }
 /** Will it rain, for one day. `now` set means only what is left of it. */
 export function rainAnswer(f: Forecast, d: Day, now?: number): Answer {
   const u = f.where.utc, p = now ? d.pLeft : d.p, ws = d.windows.filter((w) => !now || w.to > now), w = ws.length ? ws.reduce((a, b) => (b.p > a.p ? b : a)) : null, v = verdict(p, now ? d.p1 * (d.pLeft / Math.max(0.01, d.p)) : d.p1);
-  const range = p < 0.12 ? null : amount(d.mm0, d.mm1); // the whole day's range, so every screen quotes the same one
-  if (p < 0.12) return { verdict: v, p, line: tr('Dry.', 'Seco.'), range, window: null };
-  if (!w) return { verdict: v, p, range, window: null, line: p < 0.32 ? tr(`If any falls, ${range}.`, `Si llueve, ${range}.`) : p >= 0.78 ? tr(`On and off, ${range}. No clear hour for it yet.`, `Por momentos, ${range}. Todavía sin una hora clara.`) : `${tr(`${cap(range!)} if it does.`, `Si llueve, ${range}.`)} ${open()}` };
-  const k = kindOf(w), other = ws.filter((x) => x !== w && x.p >= 0.35)[0], whole = (now && spells(f).find((x) => x.from <= w.from && x.to >= w.to)) || w; // the same end time as the headline, even past midnight
-  const main = `${cap(name(k))} ${now ? span({ ...w, to: whole.to }, u, now) : span(w, u, now, ...carry(f, d, w))}`;
-  return { verdict: v, p, range, window: w, line: other ? [`${main}.`, tr(`Another chance ${span(other, u, now)}.`, `Otra posibilidad ${span(other, u, now)}.`), tr(`${cap(range!)} in all.`, `En total, ${range}.`), ...tailLine(d.tail)].join(' ') : [`${main}, ${range}.`, ...tailLine(d.tail)].join(' ') };
+  const whole = (now && w && spells(f).find((x) => x.from <= w.from && x.to >= w.to)) || w, past = !!now && !!whole && whole.to > d.at + 90000; // the same end and amount as the front page, even past midnight
+  const mm: [number, number] = past ? [whole.mm0, whole.mm1] : [d.mm0, d.mm1], range = p < 0.12 ? null : amount(...mm), tail = tailLine(past ? whole.tail : d.tail);
+  if (p < 0.12) return { verdict: v, p, line: tr('Dry.', 'Seco.'), range, mm, window: null };
+  if (!w) return { verdict: v, p, range, mm, window: null, line: p < 0.32 ? tr(`If any falls, ${range}.`, `Si llueve, ${range}.`) : p >= 0.78 ? tr(`On and off, ${range}. No clear hour for it yet.`, `Por momentos, ${range}. Todavía sin una hora clara.`) : `${tr(`${cap(range!)} if it does.`, `Si llueve, ${range}.`)} ${open()}` };
+  const k = kindOf(w), other = ws.filter((x) => x !== w && x.p >= 0.35)[0]
+  const loose = w.p < p - 0.2, main = `${loose ? tr('Most likely', 'Lo más probable,') : cap(name(k))} ${now ? span({ ...w, to: whole!.to }, u, now) : span(w, u, now, ...carry(f, d, w))}`;
+  return { verdict: v, p, range, mm, window: w, line: other ? [`${main}.`, tr(`Another chance ${span(other, u, now)}.`, `Otra posibilidad ${span(other, u, now)}.`), tr(`${cap(range!)} in all.`, `En total, ${range}.`), ...tail].join(' ') : [`${main}, ${range}.`, ...tail].join(' ') };
 }
 
 /** Rain does not stop at midnight just because the calendar does: join windows that touch. */
@@ -80,7 +74,7 @@ export function nextRain(f: Forecast): { day: Day; w: Window } | null {
   return { w, day: f.days.find((d) => w.from >= d.at && w.from < d.at + 86400) ?? f.days[0] };
 }
 const rel = (f: Forecast, at: number): string => {
-  const u = f.where.utc, d = Math.floor((at + u) / 86400) - Math.floor((f.now + u) / 86400), h = hourOf(at, u), i = h < 6 ? 0 : h < 12 ? 1 : h < 19 ? 2 : 3, part = tr(['', 'morning', 'afternoon', 'night'], ['', 'a la mañana', 'a la tarde', 'a la noche'])[i];
+  const u = f.where.utc, d = Math.floor((at + u) / 86400) - Math.floor((f.now + u) / 86400), h = hourOf(at, u), i = h < 6 ? 0 : h < 12 ? 1 : h < tr(18, 20) ? 2 : 3, part = tr(['', 'morning', 'afternoon', 'night'], ['', 'a la mañana', 'a la tarde', 'a la noche'])[i];
   if (d === 0) return tr(['before dawn', 'this morning', 'this afternoon', 'tonight'], ['antes del amanecer', 'esta mañana', 'esta tarde', 'esta noche'])[i];
   if (d === 1) return i ? tr(`tomorrow ${part}`, `mañana ${part}`) : hourOf(f.now, u) >= 18 ? tr('overnight', 'de madrugada') : tr('early tomorrow', 'mañana de madrugada');
   const day = weekday(new Date((at + u) * 1000).toISOString()); return i ? tr(`${day} ${part}`, `el ${day} ${part}`) : tr(`early ${day}`, `el ${day} de madrugada`);
@@ -98,7 +92,15 @@ export function headline(f: Forecast): string {
   if (h.p >= 0.5) { const w = spells(f).find((x) => x.from <= f.now + 3600 && x.to > f.now), k = w ? kindOf(w) : h.storm > 0.35 ? 'storms' : 'rain'; return `${cap(name(k))} ${w ? till(about(when(w.to, u))) : tr('now', 'ahora')}`; }
   const on = h.p >= 0.25 ? spells(f).find((x) => x.from <= f.now && x.to > f.now + 1800 && x.p >= 0.5) : null;
   if (on) return `${cap(name(kindOf(on)))} ${tr('on and off', 'por momentos')} ${till(when(on.to, u))}`;
-  const soon = n && n.w.from - f.now < 30 * 3600 ? n : null;
+  // Rain that may still come today goes first, whatever tomorrow looks like.
+  const today = f.days[0], late = h.lh >= 18, soon = n && n.w.from - f.now < 30 * 3600 ? n : null, dawn = f.now + 11 * 3600, near = spells(f).filter((x) => x.to > f.now + 1800 && x.p >= 0.3 && (late ? x.from < dawn : x.from < today.at + 86400)).reduce<Window | null>((a, b) => (a && a.p >= b.p ? a : b), null);
+  const left = late ? Math.max(near?.p ?? 0, today.pLeft) : today.pLeft;
+  if (left >= (soon ? 0.45 : 0.32) && !(near && near.p >= 0.45)) {
+    const day = late ? tr('tonight', 'esta noche') : tr('today', 'hoy');
+    if (near && near.p >= left - 0.2) return possible(kindOf(near), near.from <= f.now + 1800 ? till(when(near.to, u)) : rel(f, near.from));
+    if (today.mm1 < 1.6 || verdict(left, today.p1 * (today.pLeft / Math.max(0.01, today.p))) === 'Barely') return tr(`A few drops at most ${day}`, `A lo sumo unas gotas ${day}`);
+    return left >= 0.78 ? tr(`Rain at some point ${day}`, `Lluvia en algún momento ${late ? 'de la noche' : 'del día'}`) : possible('rain', day);
+  }
   if (soon && soon.w.from <= f.now) return possible(kindOf(soon.w), till(when(soon.w.to, u)));
   if (soon) { const k = kindOf(soon.w), t = rel(f, soon.w.from); return Math.max(soon.w.p, soon.day === f.days[0] ? soon.day.pLeft : soon.day.p) < 0.7 ? possible(k, t) : `${cap(name(k))} ${t}`; }
   if (h.g >= 65) return tr('Dry, with a lot of wind', 'Seco y con mucho viento');
@@ -114,13 +116,18 @@ export function restOfDay(f: Forecast): string {
   const late = lh >= 18, // from the evening on, what matters is the night
     end = late ? i + 11 : today.hours[1], hs = f.hours.slice(i, Math.max(end, i + 4)), out: string[] = [];
   const ws = spells(f).filter((w) => w.to > f.now + 1800 && w.from <= f.hours[Math.min(end, f.hours.length) - 1].at).sort((a, b) => a.from - b.from);
-  const best = ws.length ? ws.reduce((a, b) => (b.p > a.p ? b : a)) : null, p = late ? (best?.p ?? 0) : today.pLeft, few = today.mm1 < 1.6;
+  const best = ws.length ? ws.reduce((a, b) => (b.p > a.p ? b : a)) : null, p = late ? Math.max(best?.p ?? 0, today.pLeft) : today.pLeft, few = today.mm1 < 1.6;
   if (best && best.p >= 0.3) {
-    const k = kindOf(best), started = best.from <= f.now + 1800, wait = !started && (best.from - f.now) / 3600 >= 2, mine = !late && best.from < today.at + 86400, q = mine ? today.pLeft : best.p, past = mine && best.to > today.at + 86400 + 3600;
+    const k = kindOf(best), started = best.from <= f.now + 1800, wait = !started && (best.from - f.now) / 3600 >= 2, mine = !late && best.from < today.at + 86400, day = mine && best.to <= today.at + 90000; // rain that runs past midnight is given whole, not cut at twelve
+    // The day's own number is quoted only when this spell accounts for nearly all of it.
+    const spread = mine && today.pLeft > best.p + 0.2, first = ws.find((x) => x !== best && x.p >= 0.3 && best.from - x.to > 3600), q = first || spread ? best.p : mine ? today.pLeft : best.p;
+    const calm = Math.max(0, ...f.hours.filter((x) => x.at > f.now + 1800 && x.at < best.from - 3600).map((x) => x.p)) < 0.2;
     const what = q >= 0.93 || (started && q >= 0.7) ? name(k) : chanceOf(q, name(k));
-    const body = wait ? `${tr('Dry until', 'Seco hasta')} ${about(when(best.from, u))}, ${tr('then', 'después')} ${what}${best.to - best.from > 72e2 ? ` ${tr('until', 'hasta')} ${when(best.to, u)}` : ''}` : `${what} ${span(best, u, f.now)}`;
-    out.push(`${cap(body)}, ${mine ? amount(today.mm0, today.mm1) : amount(best.mm0, best.mm1)}${past ? tr(' by midnight', ' antes de medianoche') : ''}.`, ...tailLine(mine ? today.tail : best.tail));
-    if (k === 'storms') { const g = Math.max(...f.hours.filter((x) => x.at >= best.from - 3600 && x.at <= best.to).map((x) => x.g)); out.push(g >= 45 ? tr(`Gusts near ${gusts(g)} when they arrive.`, `Ráfagas de unos ${gusts(g)} cuando lleguen.`) : tr('Expect it to come in bursts, with gaps between.', 'Va a venir de a ratos, con pausas.')); }
+    const body = first ? `${chanceOf(first.p, name(kindOf(first)))} ${span(first, u, f.now)}, ${tr('then', 'después')} ${what} ${span(best, u, f.now)}`
+      : spread ? `${chanceOf(today.pLeft, name(k))} ${tr('today, most likely', 'hoy, sobre todo')} ${span(best, u, f.now)}`
+      : wait ? `${calm ? tr('Dry until', 'Seco hasta') : tr('Probably dry until', 'Probablemente seco hasta')} ${about(when(best.from, u))}, ${tr('then', 'después')} ${what}${best.to - best.from > 72e2 ? ` ${tr('until', 'hasta')} ${when(best.to, u)}` : ''}` : `${what} ${span(best, u, f.now)}`;
+    out.push(`${cap(body)}, ${day ? amount(today.mm0, today.mm1) : amount(best.mm0, best.mm1)}.`, ...tailLine(day ? today.tail : best.tail));
+    if (k === 'storms' && !(day ? today.tail : best.tail)) { const g = Math.max(...f.hours.filter((x) => x.at >= best.from - 3600 && x.at <= best.to).map((x) => x.g)); out.push(g >= 45 ? tr(`Gusts near ${gusts(g)} when they arrive.`, `Ráfagas de unos ${gusts(g)} cuando lleguen.`) : tr('Expect it to come in bursts, with gaps between.', 'Va a venir de a ratos, con pausas.')); }
   } else if (p >= 0.78 && !few) out.push(onAndOff(amount(today.mm0, today.mm1)), ...tailLine(today.tail));
   else if (p >= 0.3) out.push(`${cap(chanceOf(p, few ? drops() : `${tr('rain', 'lluvia')}, ${amount(today.mm0, today.mm1)}`))}. ${open()}`, ...tailLine(today.tail));
   else out.push(p < 0.1 ? (late ? tr('Dry for the rest of the night.', 'Seco el resto de la noche.') : tr('Dry for the rest of the day.', 'Seco el resto del día.')) : `${tr('Most likely dry.', 'Lo más probable es que no llueva.')} ${chanceOf(p, few ? drops() : tr('a shower', 'un chaparrón'), false)}.`);
@@ -130,7 +137,7 @@ export function restOfDay(f: Forecast): string {
   else out.push(`${hs[0].feels - hs[0].t >= 2.5 ? tr(`Feels like ${deg(hs[0].feels)} now. `, `Sensación de ${deg(hs[0].feels)} ahora. `) : ''}${tr(`Cooling to ${deg(T.at(-1)!)} by midnight.`, `Refresca a ${deg(T.at(-1)!)} hacia la medianoche.`)}`);
   const g = Math.max(...hs.map((x) => x.g)), gx = hs.find((x) => x.g === g)!, ww = windWord(gx.w, g);
   if (ww && !(best && kindOf(best) === 'storms')) out.push(windLine(ww, gx.wd, g, gx.at - f.now > 7200 ? join(tr(` around ${when(gx.at, u)}`, ` cerca de ${when(gx.at, u)}`)) : ''));
-  const top = `${headline(f)}, `; if (out[0].startsWith(top)) out[0] = `${cap(out[0].slice(top.length).replace(/( by midnight| antes de medianoche)?\.$/, ''))} ${tr('by then', 'hasta entonces')}.`; // the headline has just said it
+  const top = `${headline(f)}, `; if (out[0].startsWith(top)) out[0] = `${cap(out[0].slice(top.length).replace(/\.$/, ''))} ${tr('by then', 'hasta entonces')}.`; // the headline has just said it
   return out.join(' ');
 }
 
@@ -146,10 +153,9 @@ export function dayBrief(f: Forecast, d: Day): string {
   } else if (d.p >= 0.78 && !few) out.push(onAndOff(r), ...tailLine(d.tail));
   else out.push(`${chanceOf(d.p, few ? drops() : `${tr('rain', 'lluvia')}, ${r}`, false)}. ${open()}`, ...tailLine(d.tail));
   const dh = prev ? d.hi - prev.hi : 0;
-  out.push(tr(`${deg(d.lo)} at dawn, ${deg(d.hi)} in the afternoon${Math.abs(dh) >= 4 ? `, ${degrees(dh)} ${dh > 0 ? 'warmer' : 'cooler'} than the day before` : ''}.`, `${deg(d.lo)} al amanecer, ${deg(d.hi)} a la tarde${Math.abs(dh) >= 4 ? `, ${degrees(dh)} ${dh > 0 ? 'más' : 'menos'} que el día anterior` : ''}.`));
+  if (Math.abs(dh) >= 4) out.push(tr(`${degrees(dh)} ${dh > 0 ? 'warmer' : 'cooler'} than the day before.`, `${degrees(dh)} ${dh > 0 ? 'más' : 'menos'} que el día anterior.`));
   const ww = windWord(d.w, d.g); if (ww) out.push(windLine(ww, d.wd, d.g));
-  if (d.uv >= 11) out.push(tr(`UV reaches ${Math.round(d.uv)}. Skin burns in under twenty minutes.`, `El UV llega a ${Math.round(d.uv)}. La piel se quema en menos de veinte minutos.`));
-  if (far) out.push(tr(`This far out the high could land anywhere from ${deg(d.hi0)} to ${deg(d.hi1)}.`, `A esta distancia la máxima puede caer entre ${deg(d.hi0)} y ${deg(d.hi1)}.`));
+  if (far) out.push(tr(`This far ahead, the high could be anywhere from ${deg(d.hi0)} to ${deg(d.hi1)}.`, `Falta tanto que la máxima puede ir de ${deg(d.hi0)} a ${deg(d.hi1)}.`));
   return out.join(' ');
 }
 /** A few words for the row in the list. */

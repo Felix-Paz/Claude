@@ -101,7 +101,7 @@ This tab exists only while Villa Catedral is the selected place.
 
 Three heights: 1030, 1600 and 2100 m. Temperature follows the reported freezing level. Wet-bulb temperature decides rain or snow, and colder snow is counted fluffier. A small snowpack model carries depth, thaw, refreezing and wind from hour to hour and names the surface: powder, heavy, wind-packed, groomed, wet, spring or icy. Wind at the ridge comes from the 850 and 700 hPa levels and drives the chance that the upper lifts close.
 
-The season outlook starts from 45 reconstructed winters, leans on winters that followed a similar Pacific, and adds the seasonal model month by month as winter comes into range. The link with the Pacific is weak at Catedral. The app says that too.
+The season outlook starts from 45 reconstructed winters, leans on winters that followed a similar Pacific, and adds the seasonal model month by month as winter comes into range. The link with the Pacific is weak at Catedral, so the app calls it a lean and not a promise.
 
 These are calculations. Nobody measures the snow for the app.
 
@@ -109,7 +109,7 @@ These are calculations. Nobody measures the snow for the app.
 
 **Idea.** A travel poster that is alive. Each place has its own printed landscape in 3D, and the sky over it is the real one for that hour.
 
-**Constant.** The giant numeral standing behind the land, dots as votes, the grainy ink, dark ground under the picture, one warm accent.
+**Constant.** The giant numeral standing behind the land, the grainy ink, dark ground under the picture, one warm accent.
 
 **Changes.** The sky, ink and light follow the hour and the weather. The land follows the place: stilt house, church, Obelisk and jacarandas, spires and chairlift, lighthouse, the Hand, windmill and caldén.
 
@@ -120,5 +120,7 @@ These are calculations. Nobody measures the snow for the app.
 **Motion.** Rain, cloud, flags, water and chairlift move because the weather does. Pulling the hours moves the sun. Reduced motion stops all of it.
 
 **Language and units.** `src/engine/words.ts` is the one place that turns numbers and dates into text. Every sentence is written in English and Spanish side by side, so neither can fall behind. Celsius or Fahrenheit, millimetres or inches, four wind units and a 24 or 12 hour clock are chosen in Settings. The data files always stay metric.
+
+**One answer.** The screens never say how many sources agree, what each one forecasts or how much it counts. That work stays in the engine, and the source names appear only in the credits, where the licences ask for them. A weather app already shows a lot, so anything that takes thought to read is a reason to cut it.
 
 **Words.** Short and plain. A number and a time where possible, no exclamation marks, and it says when it does not know.

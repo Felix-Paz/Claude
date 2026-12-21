@@ -58,6 +58,6 @@ it('knows when the sun sets in Río Grande at midsummer', () => { const s = sunT
 
 it('sets a cloudburst that only two sources see apart from the likely range', () => {
   const f = cast([...IDS.map((id) => voice(id, (h) => (h >= 40 && h < 44 ? 2 : 0))), ...['aifs', 'smn', 'jma', 'aicon'].map((id) => voice(id, (h) => (h >= 40 && h < 44 ? 1.5 : 0))), ...['arpege', 'cma'].map((id) => voice(id, (h) => (h >= 40 && h < 44 ? 17 : 0)))]), d = f.days[1];
-  expect(d.tail?.n).toBe(2); expect(d.mm1).toBeLessThan(20); expect(dayBrief(f, d)).toContain('Two sources see far more');
+  expect(d.tail?.n).toBe(2); expect(d.mm1).toBeLessThan(20); expect(dayBrief(f, d)).toContain('small chance of far more');
 });
 it('counts a run that began this morning in today’s vote', () => { const late = voice('aicon', () => 1); late.v.p = late.v.p!.map((x, h) => (h < 9 ? null : x)); const f = cast([...IDS.map((id) => voice(id, () => 0)), late], 14); expect(f.days[0].ballots.map((b) => b.id)).toContain('aicon'); });

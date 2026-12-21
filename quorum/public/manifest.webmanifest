@@ -1,7 +1,7 @@
 {
   "name": "Quorum",
   "short_name": "Quorum",
-  "description": "Twenty weather forecasts, one vote each, weighted by who has been right.",
+  "description": "Will it rain? One clear answer for each of your places.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

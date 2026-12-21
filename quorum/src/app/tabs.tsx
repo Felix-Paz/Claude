@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
-import { dayBrief, dayWords, headline, hourWords, nextLine, rainAnswer, restOfDay, verdictTitle, verdictWord, voteLine, windLine, windWord } from '../engine/brief';
+import { dayBrief, dayWords, headline, hourWords, nextLine, rainAnswer, restOfDay, verdictTitle, verdictWord, windLine, windWord } from '../engine/brief';
 import type { Day, Forecast } from '../engine/fuse';
 import { sun } from '../engine/sun';
-import { amount, cap, clock, compass, dateWord, deg, degrees, far as sight, gusts, pct, tr, weekday, when, wind, windNum, windUnit } from '../engine/words';
-import { climate, dayPick, forecast, now, peek, placeId, problem, tab } from './store';
+import { amount, cap, clock, compass, dateWord, deg, degrees, far as sight, gusts, pct, rain, tr, weekday, when, wind, windNum, windUnit } from '../engine/words';
+import { climate, dayPick, forecast, now, peek, placeId, problem, raw, tab } from './store';
 import { cls, dayName, heat, shownDay } from './shared';
-import { DayCurve, DepthKey, HourRibbon, Odds, RainHours, Tally, VoteScale, amt } from './charts';
+import { DayCurve, DepthKey, Gauge, HourRibbon, RainHours } from './charts';
 import { SkyIcon, Vane } from './icons';
-import { source } from '../data/sources';
 
-export const Waiting = () => <div class="lead"><h1>{problem.value ? tr('No forecast yet', 'Todavía sin pronóstico') : tr('Asking around', 'Preguntando')}</h1><p>{problem.value ?? tr('Collecting the latest from every source.', 'Juntando lo último de cada fuente.')}</p></div>;
+export const Waiting = () => <div class="lead"><h1>{problem.value ? tr('No forecast yet', 'Todavía sin pronóstico') : tr('One moment', 'Un momento')}</h1><p>{problem.value ?? tr('Getting the latest forecast.', 'Buscando el último pronóstico.')}</p></div>;
 
 export function Now() {
   const f = forecast.value; if (!f) return <Waiting />;
@@ -25,17 +24,16 @@ export function Now() {
       <section class="q">
         <h2>{f.hours[f.nowIndex].lh >= 18 ? tr('Will it rain before midnight?', '¿Va a llover antes de medianoche?') : tr('Will it rain today?', '¿Va a llover hoy?')}</h2>
         <p class="answer">{verdictWord(a.verdict)}</p>
-        <p>{a.verdict === 'No' ? nextLine(f) : a.line}</p>
-        <Tally d={f.days[0]} /><p class="fine">{voteLine(f.days[0], a.p)}</p>
+        <p>{a.verdict === 'No' ? nextLine(f) : tr(`${pct(a.p)}% chance, ${a.range}.`, `${pct(a.p)}% de probabilidad, ${a.range}.`)}</p>
         <button type="button" class="pill" onClick={() => (tab.value = 'rain')}>{tr('See when and how much', 'Ver cuándo y cuánto')}</button>
       </section>
       <Facts f={f} i={i} d={d} />
       <SunPath f={f} d={d} at={h.at} />
-      <p class="made">{problem.value ?? tr(`Built from ${f.voices.length} sources${f.report ? ` and the ${f.report.name} weather station` : ''}, ${ago(f)}.`, `Armado con ${f.voices.length} fuentes${f.report ? ` y la estación de ${f.report.name.replace(' airport', '')}` : ''}, ${ago(f)}.`)}</p>
+      <p class="made">{problem.value ?? ago(f)}</p>
     </>
   );
 }
-const ago = (f: Forecast) => { const m = Math.max(0, Math.round((now.value - Math.min(now.value, f.made || f.now)) / 60)); return m < 100 ? tr('refreshed within the hour', 'actualizado hace menos de una hora') : tr(`newest model run ${Math.round(m / 60)} hours old`, `la corrida más nueva tiene ${Math.round(m / 60)} horas`); };
+const ago = (f: Forecast) => { const h = Math.floor((now.value - (raw.value[f.where.id]?.at ?? now.value)) / 3600); return h < 1 ? tr('Updated less than an hour ago.', 'Actualizado hace menos de una hora.') : tr(`Updated ${h} hour${h === 1 ? '' : 's'} ago.`, `Actualizado hace ${h} hora${h === 1 ? '' : 's'}.`); };
 
 const damp = (t: number, rh: number) => { const td = (243.04 * (Math.log(rh / 100) + (17.625 * t) / (243.04 + t))) / (17.625 - Math.log(rh / 100) - (17.625 * t) / (243.04 + t)); return td >= 24 ? tr('Oppressive', 'Agobiante') : td >= 21 ? tr('Sticky', 'Pegajoso') : td >= 17 ? tr('A little humid', 'Algo húmedo') : rh < 30 ? tr('Very dry', 'Muy seco') : tr('Comfortable', 'Agradable'); };
 const uvWord = (x: number) => (x < 3 ? tr('Low', 'Bajo') : x < 6 ? tr('Moderate', 'Moderado') : x < 8 ? tr('High', 'Alto') : x < 11 ? tr('Very high', 'Muy alto') : tr('Extreme', 'Extremo'));
@@ -65,22 +63,15 @@ function SunPath({ f, d, at }: { f: Forecast; d: Day; at: number }) {
 
 export function Rain() {
   const f = forecast.value; if (!f) return <Waiting />;
-  const d = shownDay(f), first = d === f.days[0], a = rainAnswer(f, d, first ? f.now : undefined), share = first ? d.pLeft / Math.max(0.01, d.p) : 1;
+  const d = shownDay(f), first = d === f.days[0], a = rainAnswer(f, d, first ? f.now : undefined), lots = pct(Math.min(d.p10, d.p1) * (first ? d.pLeft / Math.max(0.01, d.p) : 1));
   return (
     <>
-      <div class="lead"><h1>{verdictTitle(a.verdict, d.date, f.days.indexOf(d))}</h1><p>{a.verdict === 'No' && first ? nextLine(f) : a.line} {voteLine(d, a.p)}</p></div>
+      <div class="lead"><h1>{verdictTitle(a.verdict, d.date, f.days.indexOf(d))}</h1><p>{a.verdict === 'No' && first ? nextLine(f) : a.line}</p></div>
       <DayStrip f={f} d={d} />
       <section><h2>{first ? tr('The next 24 hours', 'Las próximas 24 horas') : tr('When', 'Cuándo')}</h2><RainHours f={f} d={d} /><DepthKey /></section>
-      <section class="alt"><h2>{tr('How much', 'Cuánto')}</h2><VoteScale d={d} />
-        <details><summary>{tr('The vote as a list', 'El voto en una lista')}</summary><table><thead><tr><th>{tr('Source', 'Fuente')}</th><th>{tr('Says', 'Dice')}</th><th>{tr('Vote', 'Voto')}</th></tr></thead><tbody>{d.ballots.map((b) => <tr key={b.id}><td>{b.name}<small>{tr(source(b.id)?.who, source(b.id)?.es[0])}</small></td><td>{amt(b.mm)}</td><td>{Math.max(1, Math.round(b.w * 100))}%</td></tr>)}</tbody></table></details>
-      </section>
-      <section><h2>{tr('How likely', 'Qué tan probable')}</h2><Odds d={d} share={share} /><p>{gap(d, share)}</p></section>
+      {a.range && <section class="alt"><h2>{tr('How much', 'Cuánto')}</h2><p class="answer">{cap(a.range)}</p><Gauge mm={a.mm} />{lots >= 20 && a.mm[1] < 15 && <p>{tr(`${lots}% chance of more than ${rain(10)}.`, `${lots}% de probabilidad de más de ${rain(10)}.`)}</p>}</section>}
     </>
   );
-}
-/** What the odds add up to, when there is something to say. */
-function gap(d: Day, share: number): string {
-  const any = pct(d.p * share), real = pct(d.p1 * share); return any - real >= 20 ? tr('It could easily rain without mattering much.', 'Puede llover sin que se note mucho.') : any >= 60 ? tr('If it rains, you will notice.', 'Si llueve, se va a notar.') : tr('Most likely none of these.', 'Lo más probable es que nada de esto pase.');
 }
 function DayStrip({ f, d }: { f: Forecast; d: Day }) {
   return <div class="strip" role="tablist" aria-label={tr('Day', 'Día')}>{f.days.slice(0, 10).map((x, i) => { const p = i ? x.p : x.pLeft; return <button key={x.date} type="button" role="tab" aria-selected={x === d} onClick={(e) => { dayPick.value = i ? x.date : null; (e.currentTarget as HTMLElement).scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }}><b>{i ? cap(weekday(x.date, true)) : tr('Today', 'Hoy')}</b><span class="tube"><i class={`d${depthDay(x)}`} style={{ height: `${p < 0.04 ? 0 : Math.max(6, p * 100)}%` }} /></span><span>{pct(p) < 5 ? 0 : pct(p)}%</span></button>; })}</div>;
@@ -100,13 +91,12 @@ export function Days() {
             <span class={cls('pp', d.p < 0.12 && 'no')}>{(i ? d.p : d.pLeft) < 0.04 ? '0' : pct(i ? d.p : d.pLeft)}<small>%</small></span>
             <span class="lo">{deg(d.lo)}</span><span class="rng"><i style={{ '--l': `${X(d.lo)}%`, '--r': `${100 - X(d.hi)}%` }} /></span><span class="hi">{deg(d.hi)}</span>
           </button>
-          {on && <div class="more"><p>{dayBrief(f, d)}</p><DayCurve f={f} d={d} /><dl class="mini"><div><dt>{tr('Rain', 'Lluvia')}</dt><dd>{d.p < 0.12 ? tr('Dry', 'Seco') : rangeWord(d)}</dd></div><div><dt>{tr('Gusts', 'Ráfagas')}</dt><dd>{wind(d.g)}</dd></div><div><dt>UV</dt><dd>{Math.round(d.uv)}</dd></div><div><dt>{tr('Sun', 'Sol')}</dt><dd>{d.rise && d.set ? `${clock(d.rise, f.where.utc)} ${tr('to', 'a')} ${clock(d.set, f.where.utc)}` : ''}</dd></div></dl><button type="button" class="pill" onClick={() => { dayPick.value = i ? d.date : null; tab.value = 'rain'; scrollTo(0, 0); }}>{i ? tr(`${weekday(d.date)}’s rain, hour by hour`, `La lluvia del ${weekday(d.date)}, hora por hora`) : tr('Today’s rain, hour by hour', 'La lluvia de hoy, hora por hora')}</button></div>}
+          {on && <div class="more"><p>{dayBrief(f, d)}</p><DayCurve f={f} d={d} /><dl class="mini"><div><dt>{tr('Feels like', 'Sensación')}</dt><dd>{tr('Up to', 'Hasta')} {deg(Math.max(...f.hours.slice(...d.hours).map((h) => h.feels)))}</dd></div><div><dt>{tr('Gusts', 'Ráfagas')}</dt><dd>{wind(d.g)}</dd></div><div><dt>UV</dt><dd>{Math.round(d.uv)}, {uvWord(d.uv).toLowerCase()}</dd></div><div><dt>{tr('Sun', 'Sol')}</dt><dd>{d.rise && d.set ? `${clock(d.rise, f.where.utc)} ${tr('to', 'a')} ${clock(d.set, f.where.utc)}` : ''}</dd></div></dl><button type="button" class="pill" onClick={() => { dayPick.value = i ? d.date : null; tab.value = 'rain'; scrollTo(0, 0); }}>{i ? tr(`${weekday(d.date)}’s rain, hour by hour`, `La lluvia del ${weekday(d.date)}, hora por hora`) : tr('Today’s rain, hour by hour', 'La lluvia de hoy, hora por hora')}</button></div>}
         </li>); })}</ol>
-      <p class="made">{tr('The bar runs from the coolest to the warmest hour. Days 8 to 10 are a rough guide.', 'La barra va de la hora más fresca a la más cálida. Los días 8 a 10 son orientativos.')}</p>
+      <p class="made">{tr('Days 8 to 10 are a rough guide.', 'Los días 8 a 10 son orientativos.')}</p>
     </>
   );
 }
-const rangeWord = (d: Day) => cap(amount(d.mm0, d.mm1));
 /** The shape of the ten days in one line. */
 function shape(f: Forecast): string {
   const ds = f.days.slice(0, 10), wet = ds.map((d, i) => (i ? d.p1 : (d.p1 * d.pLeft) / Math.max(0.01, d.p)) >= 0.45), n = wet.filter(Boolean).length, wd = (i: number) => tr(weekday(ds[i].date), `el ${weekday(ds[i].date)}`);
