@@ -1,0 +1,92 @@
+name: Quorum
+
+# Every hour: ask the forecasts, mark the old ones, publish the app.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+  push:
+    branches: ['claude/redesign-website-unique-ZZMu3']
+    paths: ['quorum/**', '.github/workflows/quorum.yml']
+
+concurrency:
+  group: quorum
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write # the memory branch
+      actions: write # keeps the schedule from lapsing after 60 quiet days
+    defaults:
+      run:
+        working-directory: quorum
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: quorum/package-lock.json
+      - run: npm ci
+
+      - name: Fetch what was learned so far
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/state"
+          if git ls-remote --exit-code --heads origin quorum-data > /dev/null; then
+            git fetch --depth 1 origin quorum-data
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/state"
+          fi
+
+      - name: Collect, compare and learn
+        env:
+          PIRATE_WEATHER_KEY: ${{ secrets.PIRATE_WEATHER_KEY }}
+          VISUAL_CROSSING_KEY: ${{ secrets.VISUAL_CROSSING_KEY }}
+          WEATHERAPI_KEY: ${{ secrets.WEATHERAPI_KEY }}
+          TOMORROW_KEY: ${{ secrets.TOMORROW_KEY }}
+          WEATHERBIT_KEY: ${{ secrets.WEATHERBIT_KEY }}
+          OPENWEATHER_KEY: ${{ secrets.OPENWEATHER_KEY }}
+        run: npx tsx collector/collect.ts "$RUNNER_TEMP/state" public/data
+
+      # One commit, replaced each time, so the repository never grows.
+      - name: Save what was learned
+        working-directory: .
+        run: |
+          cd "$RUNNER_TEMP/state"
+          git init -q -b quorum-data
+          git config user.name 'quorum'
+          git config user.email 'quorum@users.noreply.github.com'
+          git add -A
+          git commit -q -m "Quorum's memory, $(date -u +'%F %H:%M') UTC"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" push -q -f "https://github.com/${{ github.repository }}.git" quorum-data
+
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: quorum/dist
+
+      - name: Keep the schedule awake
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/quorum.yml/enable"
+
+  publish:
+    needs: collect
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

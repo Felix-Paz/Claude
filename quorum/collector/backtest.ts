@@ -6,7 +6,8 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { STATIONS, PLACES, type StationId } from '../src/engine/places';
 import { SkillBook, daypart, type Context, type Var } from '../src/engine/skill';
-import { amountRange, learnRain, poolRain, reaches, smear, solo, type RainVote } from '../src/engine/rain';
+import { amountRange, poolRain, reaches, solo, type RainVote } from '../src/engine/rain';
+import { amountCounts, dayContext, dayVotes, hourContext, hourVotes, learnAmount, learnDay, learnHour, type DaySaid, type Said } from './verify';
 import { parseGhcnh } from './lib/ghcnh';
 
 const [runsDir, obsDir, eraFile, out] = process.argv.slice(2);
@@ -17,7 +18,7 @@ const TZ: Record<StationId, number> = { SADF: -3, SABE: -3, SAZS: -3, SAWE: -3, 
 /** Archived names on the left, the ids the app uses on the right. */
 export const NAMES: Record<string, string> = {
   ecmwf_ifs025: 'ecmwf', ecmwf_aifs025_single: 'aifs', ncep_gfs013: 'gfs', ncep_aigfs025: 'aigfs', ncep_hgefs025_ensemble_mean: 'hgefs',
-  dwd_icon: 'icon', cmc_gem_gdps_15km: 'gem', ukmo_global_deterministic_10km: 'ukmo', meteofrance_arpege_world025: 'arpege', jma_gsm: 'jma', cma_grapes_global: 'cma',
+  dwd_icon: 'icon', cmc_gem_gdps_15km: 'gem', ukmo_global_deterministic_10km: 'ukmo', meteofrance_arpege_world025: 'arpege', jma_gsm: 'jma', cma_grapes_global: 'cma', ecmwf_ifs: 'hres', dwd_icon_global_native: 'icon', dwd_aicon_global_native: 'aicon',
 };
 
 const t0 = Date.parse('2026-09-19'), tEnd = Date.parse('2026-12-16T18:00Z');
@@ -92,54 +93,43 @@ for (let di = 0; di < days.length; di++) {
   if (di) book.age(1);
   queue = queue.filter((q) => (q.due <= base ? (q.fn(), false) : true)); // learn only from weather that already happened
   st.forEach((s, si) => {
-    const src = Object.entries(F[day]).map(([id, a]) => [id, a[si]] as const), o = obs[s], tz = TZ[s];
+    const src: Said[] = Object.entries(F[day]).map(([id, a]) => ({ id, t: a[si].t, p: a[si].p, w: a[si].w })), o = obs[s], tz = TZ[s];
     for (let h = 1; h < H; h++) {
       const lh = (h + tz + 24) % 24, part = daypart(lh), ld = Math.floor(h / 24), at = base + h;
       if (at >= o.t.length) break;
-      const wetGuess = mean(src.map(([, x]) => x.p?.[h] ?? 0)), ctx: Context[] = wetGuess > 0.3 ? ['wet'] : [];
-      for (const [v, k, truth] of [['t', 't', o.t[at]], ['w', 'w', o.w[at]]] as [Var, 't' | 'w', number | null][]) {
-        if (truth == null) continue;
-        const have = src.filter(([, x]) => x[k]?.[h] != null).map(([id, x]) => [id, x[k]![h]!] as [string, number]);
-        if (have.length < 2) continue;
-        if (scoring) {
-          const ids = have.map((x) => x[0]), w = book.votes(v, h, s, part, ids, ctx);
-          const fixed = have.map(([id, y]) => y - book.bias(v, h, s, part, id));
-          put(k, 'QUORUM', ld, Math.abs(fixed.reduce((a, y, i) => a + y * w[i], 0) - truth));
-          put(k, 'mean of all', ld, Math.abs(mean(have.map((x) => x[1])) - truth)); put(k, 'median of all', ld, Math.abs(median(have.map((x) => x[1])) - truth));
-          for (const [id, y] of have) put(k, id, ld, Math.abs(y - truth));
+      const truth = { t: o.t[at], w: o.w[at], wet: o.wet[at] };
+      if (scoring) {
+        const ctx = hourContext(src, h);
+        for (const [v, k] of [['t', 't'], ['w', 'w']] as [Var, 't' | 'w'][]) {
+          const y0 = truth[k]; if (y0 == null) continue;
+          const have = src.filter((x) => x[k]?.[h] != null).map((x) => [x.id, x[k]![h]!] as [string, number]); if (have.length < 2) continue;
+          const ids = have.map((x) => x[0]), w = book.votes(v, h, s, part, ids, ctx), fixed = have.map(([id, y]) => y - book.bias(v, h, s, part, id));
+          put(k, 'QUORUM', ld, Math.abs(fixed.reduce((a, y, i) => a + y * w[i], 0) - y0));
+          put(k, 'mean of all', ld, Math.abs(mean(have.map((x) => x[1])) - y0)); put(k, 'median of all', ld, Math.abs(median(have.map((x) => x[1])) - y0));
+          for (const [id, y] of have) put(k, id, ld, Math.abs(y - y0));
         }
-        const errs = have.map(([id, y]) => [id, y - truth] as [string, number]);
-        queue.push({ due: at + 1, fn: () => book.learn(v, h, s, part, errs, ctx, 0.25) });
-      }
-      const wet = o.wet[at];
-      if (wet != null) {
-        const votes: RainVote[] = src.flatMap(([id, x]) => { const y = x.p && smear(x.p, h); return y == null ? [] : [{ id, mm: y }]; });
-        if (votes.length > 1) {
-          if (scoring) {
-            const r = poolRain(book, 'h', h, s, part, votes, ctx)!;
-            put('rainHour', 'QUORUM', ld, (r.p - wet) ** 2); put('rainHour', 'mean of all', ld, (votes.filter((q) => q.mm! >= 0.1).length / votes.length - wet) ** 2);
-            for (const q of votes) put('rainHour', q.id, ld, ((q.mm! >= 0.1 ? 1 : 0) - wet) ** 2);
-          }
-          queue.push({ due: at + 1, fn: () => learnRain(book, 'h', h, s, part, votes, !!wet, ctx, 0.25) });
+        const votes = hourVotes(src, h), wet = truth.wet;
+        if (wet != null && votes.length > 1) {
+          const r = poolRain(book, 'h', h, s, part, votes, ctx)!;
+          put('rainHour', 'QUORUM', ld, (r.p - wet) ** 2); put('rainHour', 'mean of all', ld, (votes.filter((q) => q.mm! >= 0.1).length / votes.length - wet) ** 2);
+          for (const q of votes) put('rainHour', q.id, ld, ((q.mm! >= 0.1 ? 1 : 0) - wet) ** 2);
         }
       }
+      queue.push({ due: at + 1, fn: () => learnHour(book, s, h, lh, src, h, truth) });
     }
     for (let d = 0; d < 9; d++) { // local days, midnight to midnight
       const a = d * 24 + 3, lead = d * 24 + 12; if (base + a + 28 >= o.t.length) break;
       const sum = (p?: (number | null)[]) => { if (!p) return null; let q = 0; for (let i = 1; i <= 24; i++) { const y = p[a + i]; if (y == null) return null; q += y; } return q; };
-      const votes: RainVote[] = src.flatMap(([id, x]) => { const y = sum(x.p); return y == null ? [] : [{ id, mm: y }]; });
-      const wet = dayRain(o, base + a), mm = dayMm(o, si, base + a);
-      if (wet != null && votes.length > 1) {
-        const c: Context[] = mean(votes.map((q) => q.mm!)) > 3 ? ['wet'] : [];
-        if (scoring) {
-          const r = poolRain(book, 'd', lead, s, 2, votes, c)!, y = wet ? 1 : 0;
-          put('rainDay', 'QUORUM', d, (r.p - y) ** 2); put('rainDayHit', 'QUORUM', d, r.p >= 0.5 === wet ? 1 : 0);
-          const f = votes.filter((q) => q.mm! >= 0.2).length / votes.length; put('rainDay', 'mean of all', d, (f - y) ** 2); put('rainDayHit', 'mean of all', d, f >= 0.5 === wet ? 1 : 0);
-          for (const q of votes) { put('rainDay', q.id, d, ((q.mm! >= 0.2 ? 1 : 0) - y) ** 2); put('rainDayHit', q.id, d, q.mm! >= 0.2 === wet ? 1 : 0); put('rainDayCal', q.id, d, (solo(book, 'd', lead, s, q) - y) ** 2); }
-          if (d < 5) { const b = Math.min(9, Math.floor(r.p * 10)); rel[b][0]++; rel[b][1] += r.p; rel[b][2] += y; }
-          put('baseRate', 'obs', d, y);
-        }
-        queue.push({ due: base + a + 26, fn: () => learnRain(book, 'd', lead, s, 2, votes, wet, c) });
+      const ext = (r: (number | null)[] | undefined, pick: (...x: number[]) => number) => { const q = r?.slice(a, a + 24); return q && q.length === 24 && q.every((y) => y != null) ? pick(...(q as number[])) : null; };
+      const said: DaySaid[] = src.map((x) => ({ id: x.id, mm: sum(x.p), hi: ext(x.t, Math.max), lo: ext(x.t, Math.min) })), votes = dayVotes(said);
+      const ob = o.t.slice(base + a, base + a + 24).filter((x): x is number => x != null), full = ob.length >= 20, truth = { wet: votes.length > 1 ? dayRain(o, base + a) : null, hi: full ? Math.max(...ob) : null, lo: full ? Math.min(...ob) : null }, mm = dayMm(o, si, base + a);
+      if (scoring && truth.wet != null) {
+        const r = poolRain(book, 'd', lead, s, 2, votes, dayContext(votes))!, y = truth.wet ? 1 : 0;
+        put('rainDay', 'QUORUM', d, (r.p - y) ** 2); put('rainDayHit', 'QUORUM', d, r.p >= 0.5 === truth.wet ? 1 : 0);
+        const f = votes.filter((q) => q.mm! >= 0.2).length / votes.length; put('rainDay', 'mean of all', d, (f - y) ** 2); put('rainDayHit', 'mean of all', d, f >= 0.5 === truth.wet ? 1 : 0);
+        for (const q of votes) { put('rainDay', q.id, d, ((q.mm! >= 0.2 ? 1 : 0) - y) ** 2); put('rainDayHit', q.id, d, q.mm! >= 0.2 === truth.wet ? 1 : 0); put('rainDayCal', q.id, d, (solo(book, 'd', lead, s, q) - y) ** 2); }
+        if (d < 5) { const b = Math.min(9, Math.floor(r.p * 10)); rel[b][0]++; rel[b][1] += r.p; rel[b][2] += y; }
+        put('baseRate', 'obs', d, y);
       }
       const totals = votes as { id: string; mm: number }[];
       if (mm != null && totals.length > 1 && scoring && d < 7) {
@@ -148,29 +138,20 @@ for (let di = 0; di < days.length; di++) {
         if (mm >= 0.3 && p >= 0.3) { const [lo, hi] = amountRange(totals.map((q, i) => ({ mm: q.mm, w: w[i] })), 0.27, 0.87), c = cover[d < 3 ? 0 : 1]; c[0]++; c[1] += mm < lo ? 1 : 0; c[2] += mm > hi ? 1 : 0; c[3] += hi - lo; }
         put('rain1mm', 'QUORUM', d, (p1 - y) ** 2); put('rain1mm', 'mean of all', d, (totals.filter((q) => q.mm >= 1).length / totals.length - y) ** 2); for (const q of totals) put('rain1mm', q.id, d, ((q.mm >= 1 ? 1 : 0) - y) ** 2);
       }
-      if (mm != null && totals.length > 1 && (mm >= 0.5 || mean(totals.map((q) => q.mm)) >= 0.5)) {
-        const errs = votes.map((q) => [q.id, Math.log1p(q.mm!) - Math.log1p(mm)] as [string, number]);
-        if (scoring) {
-          const w = book.votes('amt', lead, s, 2, votes.map((q) => q.id));
-          const said = Math.expm1(votes.reduce((q, x, i) => q + w[i] * Math.max(0, Math.log1p(x.mm!) - book.bias('amt', lead, s, 2, x.id)), 0));
-          put('mm', 'QUORUM', d, Math.abs(said - mm)); put('mmLog', 'QUORUM', d, Math.abs(Math.log1p(said) - Math.log1p(mm)));
-          put('mm', 'mean of all', d, Math.abs(mean(votes.map((q) => q.mm!)) - mm)); put('mmLog', 'mean of all', d, Math.abs(Math.log1p(mean(votes.map((q) => q.mm!))) - Math.log1p(mm)));
-          for (const q of votes) { put('mm', q.id, d, Math.abs(q.mm! - mm)); put('mmLog', q.id, d, Math.abs(Math.log1p(q.mm!) - Math.log1p(mm))); }
-        }
-        queue.push({ due: base + a + 26, fn: () => book.learn('amt', lead, s, 2, errs) });
+      if (scoring && mm != null && amountCounts(totals, mm)) {
+        const w = book.votes('amt', lead, s, 2, totals.map((q) => q.id));
+        const saidMm = Math.expm1(totals.reduce((q, x, i) => q + w[i] * Math.max(0, Math.log1p(x.mm) - book.bias('amt', lead, s, 2, x.id)), 0));
+        put('mm', 'QUORUM', d, Math.abs(saidMm - mm)); put('mmLog', 'QUORUM', d, Math.abs(Math.log1p(saidMm) - Math.log1p(mm)));
+        put('mm', 'mean of all', d, Math.abs(mean(totals.map((q) => q.mm)) - mm)); put('mmLog', 'mean of all', d, Math.abs(Math.log1p(mean(totals.map((q) => q.mm))) - Math.log1p(mm)));
+        for (const q of totals) { put('mm', q.id, d, Math.abs(q.mm - mm)); put('mmLog', q.id, d, Math.abs(Math.log1p(q.mm) - Math.log1p(mm))); }
       }
-      for (const [v, pick] of [['hi', Math.max], ['lo', Math.min]] as const) {
-        const ob = o.t.slice(base + a, base + a + 24).filter((x): x is number => x != null); if (ob.length < 20) continue;
-        const truth = pick(...ob), have = src.flatMap(([id, x]) => { const q = x.t?.slice(a, a + 24); return q && q.every((y) => y != null) ? [[id, pick(...(q as number[]))] as [string, number]] : []; });
-        if (have.length < 2) continue;
-        if (scoring) {
-          const w = book.votes(v, lead, s, 2, have.map((x) => x[0]));
-          put(v, 'QUORUM', d, Math.abs(have.reduce((q, [id, y], i) => q + w[i] * (y - book.bias(v, lead, s, 2, id)), 0) - truth)); put(v, 'mean of all', d, Math.abs(mean(have.map((x) => x[1])) - truth));
-          for (const [id, y] of have) put(v, id, d, Math.abs(y - truth));
-        }
-        const errs = have.map(([id, y]) => [id, y - truth] as [string, number]);
-        queue.push({ due: base + a + 26, fn: () => book.learn(v, lead, s, 2, errs) });
+      if (scoring) for (const v of ['hi', 'lo'] as const) {
+        const y0 = truth[v], have = said.filter((x) => x[v] != null).map((x) => [x.id, x[v]!] as [string, number]); if (y0 == null || have.length < 2) continue;
+        const w = book.votes(v, lead, s, 2, have.map((x) => x[0]));
+        put(v, 'QUORUM', d, Math.abs(have.reduce((q, [id, y], i) => q + w[i] * (y - book.bias(v, lead, s, 2, id)), 0) - y0)); put(v, 'mean of all', d, Math.abs(mean(have.map((x) => x[1])) - y0));
+        for (const [id, y] of have) put(v, id, d, Math.abs(y - y0));
       }
+      queue.push({ due: base + a + 26, fn: () => { learnDay(book, s, lead, said, truth); if (mm != null) learnAmount(book, s, lead, totals, mm); } });
     }
   });
 }

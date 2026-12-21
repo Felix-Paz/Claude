@@ -7,13 +7,16 @@ export const HOST = 'https://api.open-meteo.com/v1/forecast', ENS = 'https://ens
 export const MODELS = SOURCES.filter((s) => s.api && s.kind !== 'ensemble').map((s) => s.api!);
 const q = (o: Record<string, string | number | undefined>) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&').replaceAll('%2C', ',');
 
+/** The upper lifts sit near 2000 m, between the two heights the models report. */
+function ridge(o: OmResponse): OmResponse { for (const k of Object.keys(o.hourly)) { const m = /^wind_speed_850hPa_(.+)$/.exec(k)?.[1], hi = m && o.hourly[`wind_speed_700hPa_${m}`]; if (hi) { o.hourly[`wind_speed_800hPa_${m}`] = o.hourly[k].map((x, i) => (x == null || hi[i] == null ? null : 0.69 * x + 0.31 * hi[i]!)); delete o.hourly[k]; delete o.hourly[`wind_speed_700hPa_${m}`]; } } return o; }
+
 /** Names change as weather services rename their models. A model the server no longer knows is dropped and the rest still answer. */
 const gone = new Set<string>();
 export async function forecast(p: Spot, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<OmResponse> {
-  const fields = Object.keys(OM_FIELDS).filter((f) => p.ski || f !== 'wind_speed_800hPa');
+  const fields = Object.keys(OM_FIELDS).filter((f) => f !== 'wind_speed_800hPa'); if (p.ski) fields.push('wind_speed_850hPa', 'wind_speed_700hPa');
   for (let i = 0; i < 6; i++) {
     const models = MODELS.filter((m) => !gone.has(m)), r = await fetcher(`${HOST}?${q({ latitude: p.lat, longitude: p.lon, elevation: p.elev, hourly: fields.join(','), models: models.join(','), forecast_days: 16, timeformat: 'unixtime', timezone: p.tz ?? 'auto' })}`, { signal });
-    if (r.ok) return r.json(); const why = ((await r.json().catch(() => null)) as { reason?: string } | null)?.reason ?? `HTTP ${r.status}`, bad = r.status === 400 && models.find((m) => why.includes(m)); if (!bad) throw new Error(why); gone.add(bad);
+    if (r.ok) return ridge((await r.json()) as OmResponse); const why = ((await r.json().catch(() => null)) as { reason?: string } | null)?.reason ?? `HTTP ${r.status}`, bad = r.status === 400 && models.find((m) => why.includes(m)); if (!bad) throw new Error(why); gone.add(bad);
   }
   throw new Error('No models left');
 }

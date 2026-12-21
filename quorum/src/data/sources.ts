@@ -4,12 +4,14 @@ import type { Field, Kind, Voice } from '../engine/fuse';
 export interface Source { id: string; name: string; who: string; kind: Kind; api?: string; note: string }
 export const SOURCES: Source[] = [
   { id: 'ecmwf', name: 'ECMWF', who: 'European Centre', kind: 'physics', api: 'ecmwf_ifs025', note: 'The European model. The usual benchmark worldwide.' },
+  { id: 'hres', name: 'ECMWF 9 km', who: 'European Centre', kind: 'physics', api: 'ecmwf_ifs', note: 'The same European model at full detail. The best single source here for hourly wind.' },
   { id: 'aifs', name: 'AIFS', who: 'European Centre', kind: 'ai', api: 'ecmwf_aifs025_single', note: 'The European Centre’s machine-learned model.' },
   { id: 'gfs', name: 'GFS', who: 'NOAA, United States', kind: 'physics', api: 'gfs_global', note: 'The American model behind many phone apps.' },
   { id: 'aigfs', name: 'AIGFS', who: 'NOAA, United States', kind: 'ai', api: 'ncep_aigfs025', note: 'NOAA’s machine-learned version of GFS.' },
   { id: 'hgefs', name: 'HGEFS', who: 'NOAA, United States', kind: 'blend', api: 'ncep_hgefs025_ensemble_mean', note: 'The average of 62 American runs, half of them machine-learned.' },
-  { id: 'icon', name: 'ICON', who: 'DWD, Germany', kind: 'physics', api: 'icon_global', note: 'The German model. Strong on temperature.' },
-  { id: 'gem', name: 'GEM', who: 'ECCC, Canada', kind: 'physics', api: 'gem_global', note: 'The Canadian model. Has done very well at these stations.' },
+  { id: 'icon', name: 'ICON', who: 'DWD, Germany', kind: 'physics', api: 'icon_global', note: 'The German model. The best single source for hourly temperature.' },
+  { id: 'aicon', name: 'AICON', who: 'DWD, Germany', kind: 'ai', api: 'dwd_aicon_global_native', note: 'Germany’s machine-learned model. The best single source for tomorrow’s high.' },
+  { id: 'gem', name: 'GEM', who: 'ECCC, Canada', kind: 'physics', api: 'gem_global', note: 'The Canadian model. Reliable on overnight lows here.' },
   { id: 'ukmo', name: 'UKMO', who: 'Met Office, United Kingdom', kind: 'physics', api: 'ukmo_global_deterministic_10km', note: 'The British model, seven days ahead.' },
   { id: 'arpege', name: 'ARPEGE', who: 'Météo-France', kind: 'physics', api: 'meteofrance_arpege_world025', note: 'The French model, four days ahead.' },
   { id: 'jma', name: 'GSM', who: 'JMA, Japan', kind: 'physics', api: 'jma_gsm', note: 'The Japanese model.' },
@@ -27,7 +29,6 @@ export const SOURCES: Source[] = [
   { id: 'tio', name: 'Tomorrow.io', who: 'Tomorrow.io', kind: 'blend', note: 'A commercial service with its own satellites.' },
   { id: 'wbit', name: 'Weatherbit', who: 'Weatherbit', kind: 'blend', note: 'A commercial blend, daily values.' },
   { id: 'owm', name: 'OpenWeather', who: 'OpenWeather', kind: 'blend', note: 'The default in thousands of apps.' },
-  { id: '7timer', name: '7Timer', who: '7Timer!', kind: 'blend', note: 'A hobby service built on GFS. Kept on probation.' },
 ];
 export const source = (id: string) => SOURCES.find((s) => s.id === id);
 

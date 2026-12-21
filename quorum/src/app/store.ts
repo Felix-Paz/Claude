@@ -62,7 +62,7 @@ export const winter = computed<Season | null>(() => {
   const c = climate.value; if (!c) return null; const d = today.value, y = +d.slice(0, 4) + (d.slice(5) >= '10-15' ? 1 : 0), last = c.nino.at(-1)![1];
   const seas = c.nino.filter(([k]) => k === `${y - 1}-12` || k === `${y}-01` || k === `${y}-02`).map(([, v]) => v), summer = seas.length ? seas.reduce((a, b) => a + b, 0) / seas.length : last;
   const lr = far.value[skiPlace.value.id], ms = lr?.monthly.filter((m) => ['06', '07', '08', '09'].includes(m.from.slice(5, 7)) && m.from.slice(0, 4) === String(y)) ?? [];
-  return season(c.winters.filter((w) => w.y < y), summer, y, ms.length ? { snow: ms.reduce((s, m) => s + m.r - m.t * 0.16, 0) / ms.length, skill: 0.3 } : undefined);
+  return season(c.winters.filter((w) => w.y < y), summer, y, ms.length ? { snow: ms.reduce((s, m) => s + (m.s ?? m.r - m.t * 0.16), 0) / ms.length, skill: 0.3 * Math.min(1, ms.length / 3) } : undefined);
 });
 export const inSeason = computed(() => { const m = today.value.slice(5); return m >= '06-01' && m < '10-15'; });
 
@@ -90,15 +90,18 @@ export function load(p: Place, force = false): Promise<void> {
     const left = p.station ? await json<NowFile>(`now/${p.id}.json`) : null; if (left && (!have || left.at > have.at)) put(p.id, left);
     if (left && Math.abs(clockNow() - left.at) < 1.5 * HOUR && !force) return;
     if (pin && !force) return; // a pinned clock is for looking at saved weather
-    try { const om = await askOpenMeteo(p); put(p.id, { at: clockNow(), om, voices: left && clockNow() - left.at < 12 * HOUR ? align(left, om) : [], report: left?.report ?? null }); problem.value = null; }
+    try { const om = await askOpenMeteo(p); if (left && clockNow() - left.at < 12 * HOUR) fill(om, left.om); put(p.id, { at: clockNow(), om, voices: left && clockNow() - left.at < 12 * HOUR ? align(left, om) : [], report: left?.report ?? null }); problem.value = null; }
     catch { if (p.id === placeId.value) problem.value = raw.value[p.id] ? 'No connection. Showing the last forecast.' : 'No connection, and nothing saved for this place yet.'; }
   })().finally(() => inflight.delete(p.id));
   inflight.set(p.id, job); if (p.id === placeId.value) { busy.value = true; void job.finally(() => (busy.value = false)); } return job;
 }
+const gap = (from: OmResponse, to: OmResponse) => Math.round((((to.hourly.time as number[])[0] ?? 0) - ((from.hourly.time as number[])[0] ?? 0)) / 3600);
+const slide = (r: (number | null)[], d: number) => (d > 0 ? r.slice(d) : d < 0 ? [...Array<null>(-d).fill(null), ...r] : r);
+/** A model the live answer left out may still be in what the collector saved. */
+function fill(om: OmResponse, saved: OmResponse) { const d = gap(saved, om); for (const [k, r] of Object.entries(saved.hourly)) if (k !== 'time' && !om.hourly[k]?.some((x) => x != null)) om.hourly[k] = slide(r, d); }
 /** The collector's sources may start on a different hour than the fresh model data. */
 function align(n: NowFile, om: OmResponse): Voice[] {
-  const d = Math.round((((om.hourly.time as number[])[0] ?? 0) - ((n.om.hourly.time as number[])[0] ?? 0)) / 3600); if (!d) return n.voices;
-  return n.voices.map((v) => ({ ...v, v: Object.fromEntries(Object.entries(v.v).map(([k, r]) => [k, d > 0 ? r!.slice(d) : [...Array<null>(-d).fill(null), ...r!]])) }));
+  const d = gap(n.om, om); return d ? n.voices.map((v) => ({ ...v, v: Object.fromEntries(Object.entries(v.v).map(([k, r]) => [k, slide(r!, d)])) })) : n.voices;
 }
 export async function loadFar(p: Place) {
   if (far.value[p.id] && clockNow() - far.value[p.id].made < 86400) return; const saved = await db.get<LongRange>('far:' + p.id); if (saved) far.value = { ...far.value, [p.id]: saved }; if (saved && clockNow() - saved.made < 86400) return;

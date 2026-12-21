@@ -49,7 +49,7 @@ function Facts({ f, i, d }: { f: Forecast; i: number; d: Day }) {
       <div><dt>UV</dt><dd>{Math.round(h.uv)}</dd><dd class="n">{peakUv.uv >= h.uv + 1 ? `Peaks at ${Math.round(peakUv.uv)} around ${clock(peakUv.at, u)}` : h.uv < 1 && h.alt < 0 ? 'Sun is down' : `${uvWord(h.uv)}, easing off`}</dd></div>
       <div><dt>Humidity</dt><dd>{Math.round(h.rh)}<small>%</small></dd><dd class="n">{damp(h.t, h.rh)}</dd></div>
       <div><dt>Today</dt><dd>{deg(d.lo)} <small>to</small> {deg(d.hi)}</dd><dd class="n">{climate.value?.places[f.where.id] ? usual(f, d) : dayWords(d)}</dd></div>
-      <div><dt>Cloud</dt><dd>{Math.round(h.c / 5) * 5}<small>%</small></dd><dd class="n">{h.vis != null && h.vis < 8000 ? `You can see ${h.vis < 1000 ? 'under 1' : Math.round(h.vis / 1000)} km` : 'Clear view to the horizon'}</dd></div>
+      <div><dt>Cloud</dt><dd>{Math.round(h.c / 5) * 5}<small>%</small></dd><dd class="n">{h.vis != null && h.vis < 8000 ? `You can see ${h.vis < 1000 ? 'under 1' : Math.round(h.vis / 1000)} km` : h.p >= 0.5 ? 'Showers will cut the view' : h.c >= 85 ? 'Good view underneath' : 'Clear view to the horizon'}</dd></div>
     </dl>
   );
 }

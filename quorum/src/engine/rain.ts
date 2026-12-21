@@ -109,3 +109,18 @@ export function amountRange(xs: { mm: number; w: number }[], lo: number, hi: num
   return [q(lo), q(hi)];
 }
 
+
+/** What a few sources see far above all the others: tonight two say 70 mm and twelve say 0 to 25. */
+export interface Tail { n: number; mm: number }
+/**
+ * The likely range, and separately any small group standing well clear of it. One range stretched over
+ * both would read "4 to 70 mm", which is true and tells you nothing.
+ */
+export function amounts(xs: { mm: number; w: number }[], lo = 0.27, hi = 0.87): { mm0: number; mm1: number; tail: Tail | null } {
+  const wet = xs.filter((x) => x.mm >= 0.15).sort((a, b) => a.mm - b.mm), tot = wet.reduce((a, x) => a + x.w, 0); let up = 0;
+  for (let i = wet.length - 1; i >= 3; i--) {
+    up += wet[i].w; if (wet[i].mm < 25 || up > 0.38 * tot || wet.length - i > 4) break;
+    if (wet[i].mm > 1.9 * wet[i - 1].mm && (wet.length - i > 1 || wet[i].mm >= 40)) { const top = wet.slice(i), [mm0, mm1] = amountRange(wet.slice(0, i), 0.22, 0.87); return { mm0, mm1, tail: { n: top.length, mm: top.reduce((a, x) => a + x.mm, 0) / top.length } }; }
+  }
+  const [mm0, mm1] = amountRange(xs, lo, hi); return { mm0, mm1, tail: null };
+}

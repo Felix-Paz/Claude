@@ -106,7 +106,8 @@ export class SkillBook {
     const prior = PRIOR_RMSE[v][leadBucket(lead)] ** 2 * 1.35; // newcomers start slightly below par
     const k = this.at(v, lead, place, part, id);
     if (!k) return Math.sqrt(prior);
-    const pure = (a: Float32Array, i: number) => Math.max(0, a[i + 2] - (a[i] > 0 ? a[i + 1] ** 2 / a[i] : 0));
+    // Rain votes are used as they come, so there a steady habit is simply an error and stays in the count.
+    const raw = v === 'rh' || v === 'rd', pure = (a: Float32Array, i: number) => Math.max(0, a[i + 2] - (!raw && a[i] > 0 ? a[i + 1] ** 2 / a[i] : 0));
     const m0 = (pure(this.g, k.G) + N_PRIOR * prior) / (this.g[k.G] + N_PRIOR);
     let m = m0;
     if (k.pi >= 0) {

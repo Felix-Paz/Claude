@@ -1,7 +1,7 @@
 /** Catedral in profile, printed the same way as the landscapes: three flat tones per ink and a stippled seam between them. */
 import { mix, type RGB } from './color';
 import type { Theme } from './theme';
-import { noise2 } from './kit';
+import { noise2 } from './noise';
 
 /** The skyline, left (car park) to right (the needles). x from 0 to 1, metres above the sea. */
 export const LINE: [number, number][] = [[0, 1030], [0.08, 1052], [0.17, 1180], [0.23, 1215], [0.31, 1400], [0.36, 1436], [0.45, 1640], [0.5, 1665], [0.57, 1850], [0.61, 1872], [0.665, 2050], [0.7, 1985], [0.745, 2185], [0.775, 2090], [0.8, 2240], [0.825, 2110], [0.862, 2330], [0.888, 2170], [0.915, 2270], [0.945, 2090], [1, 1960]];

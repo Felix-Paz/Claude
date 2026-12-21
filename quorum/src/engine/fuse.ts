@@ -7,7 +7,7 @@
  * out of forecast fades instead of dropping off a cliff.
  */
 import { SkillBook, daypart, type Context, type Var } from './skill';
-import { amountRange, ballot, poolRain, reaches, smear, type RainVote } from './rain';
+import { amounts, ballot, poolRain, reaches, smear, type RainVote , type Tail } from './rain';
 import { sun, sunTimes } from './sun';
 import { snowRatio, snowShare } from './snow';
 
@@ -25,9 +25,9 @@ export interface Hour {
   vis: number | null; fz: number | null; ridge: number | null; cape: number; p: number; mm: number; storm: number; snow: number; sky: Sky; alt: number;
 }
 export interface Ballot { id: string; name: string; kind: Kind; w: number; mm: number; says: number }
-export interface Window { from: number; to: number; p: number; mm0: number; mm1: number; storm: number; peak: number; snow: boolean }
+export interface Window { from: number; to: number; p: number; mm0: number; mm1: number; tail: Tail | null; storm: number; peak: number; snow: boolean }
 export interface Day {
-  at: number; date: string; hi: number; lo: number; hi0: number; hi1: number; lo0: number; lo1: number; p: number; pLeft: number; /** Chance of a millimetre or more: rain that wets the ground. */ p1: number; mm: number; mm0: number; mm1: number;
+  at: number; date: string; hi: number; lo: number; hi0: number; hi1: number; lo0: number; lo1: number; p: number; pLeft: number; /** Chance of a millimetre or more: rain that wets the ground. */ p1: number; mm: number; mm0: number; mm1: number; tail: Tail | null;
   w: number; g: number; wd: number; uv: number; c: number; snow: number; storm: number; sky: Sky; rise: number | null; set: number | null; windows: Window[]; ballots: Ballot[];
   /** 0 split down the middle, 1 everyone says the same. */
   agree: number; hours: [number, number];
@@ -50,7 +50,13 @@ export function feelsLike(t: number, rh: number, w: number): number {
 /** Clear-sky UV from sun height, thinned by cloud. Used where no source offers UV. */
 const uvFrom = (alt: number, c: number, elev: number) => (alt <= 0 ? 0 : 12.4 * Math.sin((alt * Math.PI) / 180) ** 2.3 * (1 + elev / 1e4) * (1 - 0.7 * (c / 100) ** 3));
 
+/** Bridges holes of up to six hours, so one missing hour never ends the forecast. */
+function mend(r: (number | null)[]) {
+  let last = -1, out = r; for (let i = 0; i < r.length; i++) { if (!ok(r[i])) continue; const n = i - last; if (last >= 0 && n > 1 && n <= 7) { if (out === r) out = [...r]; for (let j = 1; j < n; j++) out[last + j] = r[last]! + ((r[i]! - r[last]!) * j) / n; } last = i; } return out;
+}
+
 export function fuse(where: Where, start: number, now: number, voices: Voice[], book: SkillBook, report: Report | null = null): Forecast {
+  voices = voices.map((v) => ({ ...v, v: Object.fromEntries(Object.entries(v.v).map(([k, r]) => [k, k === 'wd' ? r : mend(r!)])) }));
   // A fresh run starts at its own hour, not at midnight. Hold the first value back over the gap.
   const lead0 = Math.min(...voices.map((v) => v.v.t?.findIndex(ok) ?? -1).filter((i) => i >= 0));
   if (lead0 > 0 && Number.isFinite(lead0)) voices = voices.map((v) => ({ ...v, v: Object.fromEntries(Object.entries(v.v).map(([k, r]) => { const i = r!.findIndex(ok); return [k, i > 0 && i <= 24 ? r!.map((x, j) => (j < i ? (k === 'p' ? 0 : r![i]) : x)) : r]; })) }));
@@ -110,13 +116,15 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
   for (let a = first; a + 24 <= hours.length; a += 24) {
     const hs = hours.slice(a, a + 24), at = hs[0].at, date = new Date((at + where.utc) * 1000).toISOString().slice(0, 10), mid = a + 12;
     const sums = voices.flatMap((v) => {
-      const q = v.days?.[date], r = v.v.p?.slice(a + 1, a + 25), mm = r && r.length === 24 && r.filter(ok).length >= 22 ? r.reduce<number>((s, x) => s + (x ?? 0), 0) : q?.mm ?? null;
+      const q = v.days?.[date], r = v.v.p?.slice(a + 1, a + 25), today = a <= base && base < a + 24;
+      // A run that began this morning has no early hours. For today it counts all the same, with the others' word for what it missed.
+      const full = r && r.length === 24 && (r.filter(ok).length >= 22 || (today && r.slice(base - a).filter(ok).length >= 22 - (base - a))), mm = full ? r.reduce<number>((s, x, i) => s + (x ?? (today ? avg('p', a + 1 + i) : 0) ?? 0), 0) : q?.mm ?? null;
       return mm == null && q?.pop == null ? [] : [{ v, mm, pop: q?.pop ?? null }];
     });
     const ctx: Context[] = sums.reduce((s, x) => s + (x.mm ?? 0), 0) / (sums.length || 1) > 3 ? ['wet'] : [], lead = Math.max(0, mid - base);
     const pr = sums.length ? poolRain(book, 'd', lead, key, 2, sums.map((x) => ({ id: x.v.id, mm: x.mm, pop: x.pop })), ctx) : null;
-    const wa = votes('amt', mid, sums.map((x) => x.v.id), []), amounts = sums.map((x, i) => ({ mm: x.mm ?? 0, w: wa[i] }));
-    const p = Math.max(pr?.p ?? 0, ...hs.map((x) => x.p)), [lo0, hi0] = amountRange(amounts, 0.27, 0.87); let mm0 = lo0, mm1 = hi0;
+    const wa = votes('amt', mid, sums.map((x) => x.v.id), []), said = sums.map((x, i) => ({ mm: x.mm ?? 0, w: wa[i] }));
+    const p = Math.max(pr?.p ?? 0, ...hs.map((x) => x.p)), A = amounts(said); let { mm0, mm1, tail } = A;
     // How much neighbouring hours repeat each other, chosen so the hours add up to the day.
     const sum = hs.reduce((s, x) => s + Math.log(1 - x.p), 0), k = Math.min(1, Math.log(1 - Math.min(p, 0.985)) / Math.min(-1e-6, sum));
     const chance = (i: number, j: number) => { let s = 0, m = 0; for (let q = i; q < j; q++) { s += Math.log(1 - hours[q].p); m = Math.max(m, hours[q].p); } return Math.max(m, 1 - Math.exp(k * s)); };
@@ -133,16 +141,18 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
     const g = Math.max(...hs.map((x) => x.g)), gi = hs.findIndex((x) => x.g === g), storm = Math.max(...hs.map((x) => x.storm)), snow = hs.reduce((s, x) => s + x.snow, 0);
     // For today, count only what is still to come. Rain that already fell is no longer a forecast.
     const rest = a <= base && base < a + 24 ? sums.map((x) => { const r = x.v.v.p?.slice(base + 1, a + 25); return r?.length ? r.reduce<number>((q, y) => q + (y ?? 0), 0) : x.mm ?? 0; }) : null;
-    if (rest) [mm0, mm1] = amountRange(rest.map((mm, i) => ({ mm, w: wa[i] })), 0.27, 0.87);
+    if (rest) ({ mm0, mm1, tail } = amounts(rest.map((mm, i) => ({ mm, w: wa[i] }))));
     const wsum = (pr?.w ?? []).reduce((s, x) => s + x, 0) || 1;
     const ballots: Ballot[] = sums.map((x, i) => ({ id: x.v.id, name: x.v.name, kind: x.v.kind, w: (pr!.w[i] ?? 0) / wsum, mm: rest ? rest[i] : x.mm ?? 0, says: rest ? ballot('d', { id: x.v.id, mm: rest[i] }).any : pr!.ballots[i].any })).sort((x, y) => y.w - x.w);
     const yes = ballots.reduce((s, x) => s + x.w * x.says, 0);
     const day: Day = {
       at, date, hi: a > base ? hi.m : Math.max(...hs.map((x) => x.t)), lo: a > base ? lo.m : Math.min(...hs.map((x) => x.t)), hi0: hi.m - 1.28 * hi.sd, hi1: hi.m + 1.28 * hi.sd, lo0: lo.m - 1.28 * lo.sd, lo1: lo.m + 1.28 * lo.sd,
-      p, pLeft: left, p1: Math.min(p, p * reaches(amounts, 1)), mm: amounts.reduce((s, x) => s + x.mm * x.w, 0), mm0, mm1, w: hs.reduce((s, x) => s + x.w, 0) / 24, g, wd: hs[gi].wd, uv: Math.max(...hs.map((x) => x.uv)), c: (() => { const d = hs.filter((x) => x.alt > 0); return d.length ? d.reduce((s, x) => s + x.c, 0) / d.length : 50; })(),
+      p, pLeft: left, p1: Math.min(p, p * reaches(said, 1)), mm: said.reduce((s, x) => s + x.mm * x.w, 0), mm0, mm1, tail, w: hs.reduce((s, x) => s + x.w, 0) / 24, g, wd: hs[gi].wd, uv: Math.max(...hs.map((x) => x.uv)), c: (() => { const d = hs.filter((x) => x.alt > 0); return d.length ? d.reduce((s, x) => s + x.c, 0) / d.length : 50; })(),
       snow, storm, sky: 'clear', rise: st.rise && st.rise / 1000, set: st.set && st.set / 1000, windows: [], ballots, agree: Math.abs(yes - 0.5) * 2, hours: [a, a + 24],
     };
-    day.windows = windows(hours, a, a + 24, chance, (i, j) => amountRange(voices.flatMap((v) => { const r = v.v.p?.slice(Math.max(0, i - 1), j + 2); return r?.some(ok) ? [{ mm: r.reduce<number>((s, x) => s + (x ?? 0), 0), w: wa[sums.findIndex((y) => y.v.id === v.id)] ?? 0.02 }] : []; }), 0.27, 0.87), p);
+    // A spell that is under way is described by what is left of it.
+    const ahead = (i: number, j: number) => (i < base && j > base ? base : i);
+    day.windows = windows(hours, a, a + 24, (i, j) => chance(ahead(i, j), j), (i, j) => amounts(voices.flatMap((v) => { const q = ahead(i, j), r = v.v.p?.slice(q > i ? q + 1 : Math.max(0, i - 1), j + 2); return r?.some(ok) ? [{ mm: r.reduce<number>((s, x) => s + (x ?? 0), 0), w: wa[sums.findIndex((y) => y.v.id === v.id)] ?? 0.02 }] : []; })), p);
     day.sky = daySky(day, hs);
     if (rest && base > a) { const l = hs.slice(base - a), left1 = Math.max(...l.map((x) => x.storm)); day.sky = daySky({ ...day, p: left, mm: rest.reduce((s, x, i) => s + x * wa[i], 0), storm: left1, snow: l.reduce((s, x) => s + x.snow, 0), c: l.reduce((s, x) => s + x.c, 0) / l.length }, l); }
     days.push(day);
@@ -151,11 +161,11 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
 }
 
 /** Stretches of the day when rain is most likely, for "from about 4 pm until midnight". */
-function windows(hs: Hour[], a: number, b: number, chance: (i: number, j: number) => number, range: (i: number, j: number) => [number, number], p: number): Window[] {
+function windows(hs: Hour[], a: number, b: number, chance: (i: number, j: number) => number, range: (i: number, j: number) => ReturnType<typeof amounts>, p: number): Window[] {
   if (p < 0.2) return [];
   const top = Math.max(...hs.slice(a, b).map((x) => x.p)), cut = Math.max(0.12, top * 0.55), out: [number, number][] = [];
   for (let i = a; i < b; i++) if (hs[i].p >= cut) { const l = out.at(-1); if (l && i - l[1] <= 2) l[1] = i + 1; else out.push([i, i + 1]); }
-  return out.map(([i, j]) => { const seg = hs.slice(i, j), [mm0, mm1] = range(i, j), m = seg.reduce((q, x, k) => (x.p > seg[q].p ? k : q), 0); return { from: hs[i].at, to: hs[j - 1].at + 3600, p: chance(i, j), mm0, mm1, storm: Math.max(...seg.map((x) => x.storm)), peak: seg[m].at, snow: seg.reduce((s, x) => s + x.snow, 0) > 0.5 }; })
+  return out.map(([i, j]) => { const seg = hs.slice(i, j), { mm0, mm1, tail } = range(i, j), m = seg.reduce((q, x, k) => (x.p > seg[q].p ? k : q), 0); return { from: hs[i].at, to: hs[j - 1].at + 3600, p: chance(i, j), mm0, mm1, tail, storm: Math.max(...seg.map((x) => x.storm)), peak: seg[m].at, snow: seg.reduce((s, x) => s + x.snow, 0) > 0.5 }; })
     .filter((w) => w.p >= 0.2).sort((x, y) => y.p - x.p).slice(0, 3).sort((x, y) => x.from - y.from);
 }
 

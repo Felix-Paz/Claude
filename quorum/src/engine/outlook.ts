@@ -8,7 +8,7 @@ import type { Forecast } from './fuse';
 
 export interface Climate { made: string; fields: string[]; places: Record<string, { weeks: number[][]; enso: { hi: number; rain: number; rHi: number; rRain: number; mm: number }[] }>; winters: import('./snow').Winter[]; nino: [string, number][]; sam: [string, number][] }
 /** Departures from the long-range model's own normal. Weekly from EC46, monthly from SEAS5. `r` is a ratio: 0.2 = 20% wetter. */
-export interface Tilt { from: string; t: number; r: number; /** chance of being warmer / wetter than normal, when the model gives one */ pt?: number; pr?: number }
+export interface Tilt { from: string; t: number; r: number; /** chance of being warmer / wetter than normal, when the model gives one */ pt?: number; pr?: number; /** snowfall, as a ratio */ s?: number }
 export interface LongRange { made: number; weekly: Tilt[]; monthly: Tilt[] }
 
 export interface Week {

@@ -62,7 +62,7 @@ function SeasonCurve({ s }: { s: Season }) {
         <line x1={X(i)} x2={X(i)} y1={10} y2={H - 24} stroke="var(--quiet)" stroke-width={1} />{[s.curve.normal, s.curve.like].map((c, k) => c.length > 0 && <circle key={k} cx={X(i)} cy={Y(c[i])} r={4.5} fill={k ? 'var(--accent)' : 'var(--paper)'} stroke="var(--ground)" stroke-width={2} />)}
         {months.map(([m, w]) => <text key={m} x={X(w)} y={H - 5}>{m}</text>)}
       </svg></div>
-      <p class="key"><u class="pl" /> usual <u class="al" /> after a Pacific like this one <u class="bl" /> three winters in five</p>
+      <p class="key"><span><u class="pl" /> usual</span><span><u class="al" /> after a Pacific like this one</span><span><u class="bl" /> three winters in five</span></p>
     </figure>
   );
 }
@@ -73,7 +73,8 @@ function why(s: Season): string[] {
   const out = [`The Pacific sits ${Math.abs(v).toFixed(1)}° ${v >= 0 ? 'above' : 'below'} normal, ${Math.abs(v) >= 1.5 ? 'a strong' : Math.abs(v) >= 0.5 ? 'a mild' : 'close to a neutral'} ${v >= 0.5 ? 'El Niño' : v <= -0.5 ? 'La Niña' : 'state'}.`];
   if (s.like.length > 2) out[0] += ` ${s.like.length} winters since 1981 followed a summer like that, and ${met} of them reached normal snowfall.`;
   out.push(`That link is weak here. The Pacific explains only a few percent of how much snow falls on Catedral, so most of this outlook is still the 45-year average, with a small push ${s.expect < s.normal ? 'down' : 'up'}.`);
-  out.push(lr.length ? `The European Centre’s seasonal model reaches ${lr.length === 1 ? 'one winter month' : `${lr.length} winter months`} already, and counts for about a third.` : `The European Centre’s seasonal model reaches seven months ahead. It starts counting once June comes into view.`);
+  const snow = lr.filter((m) => m.s != null), mean = snow.reduce((q, m) => q + m.s!, 0) / (snow.length || 1), names = snow.map((m) => new Date(m.from + 'T12:00Z').toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' }));
+  out.push(snow.length ? `The European Centre’s seasonal model can already see ${names.length > 1 ? `${names[0]} to ${names.at(-1)}` : names[0]}. ${Math.abs(mean) < 0.06 ? 'It has a normal amount of snow falling then.' : `It has ${Math.round(Math.abs(mean) * 20) * 5}% ${mean < 0 ? 'less' : 'more'} snow than normal falling then.`}${snow.length < 3 ? ' One view that far out counts for little, and it is asked again every month.' : ''}` : `The European Centre’s seasonal model reaches seven months ahead. It starts counting once June comes into view.`);
   return out;
 }
 

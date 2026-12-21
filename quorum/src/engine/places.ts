@@ -24,6 +24,17 @@ export const STATIONS: Record<StationId, { lat: number; lon: number; elev: numbe
   SAZR: { lat: -36.59, lon: -64.28, elev: 192, name: 'Santa Rosa', ghcnh: 'ARI0000SAZR' },
 };
 
+/**
+ * Airports nobody is looking at. When a service has free calls about to expire, they are spent here: the answer is known
+ * a day later, so it learns who to trust at no cost.
+ */
+export const PRACTICE: Record<string, { lat: number; lon: number; elev: number; name: string }> = {
+  SAEZ: { lat: -34.82, lon: -58.54, elev: 20, name: 'Ezeiza' }, SUMU: { lat: -34.84, lon: -56.03, elev: 32, name: 'Montevideo' }, SAAR: { lat: -32.9, lon: -60.78, elev: 25, name: 'Rosario' },
+  SACO: { lat: -31.31, lon: -64.21, elev: 489, name: 'Córdoba' }, SAME: { lat: -32.83, lon: -68.79, elev: 704, name: 'Mendoza' }, SAZM: { lat: -37.93, lon: -57.57, elev: 21, name: 'Mar del Plata' },
+  SAZN: { lat: -38.95, lon: -68.16, elev: 271, name: 'Neuquén' }, SAVC: { lat: -45.79, lon: -67.47, elev: 58, name: 'Comodoro Rivadavia' }, SAVE: { lat: -42.91, lon: -71.14, elev: 797, name: 'Esquel' },
+  SAWG: { lat: -51.61, lon: -69.31, elev: 19, name: 'Río Gallegos' }, SAWH: { lat: -54.84, lon: -68.3, elev: 31, name: 'Ushuaia' }, SAZB: { lat: -38.72, lon: -62.17, elev: 75, name: 'Bahía Blanca' },
+};
+
 const BA = 'America/Argentina/Buenos_Aires';
 export const PLACES: Place[] = [
   { id: 'benavidez', name: 'Benavídez', region: 'Buenos Aires', lat: -34.41, lon: -58.69, elev: 5, tz: BA, station: 'SADF', scene: 'delta' },
