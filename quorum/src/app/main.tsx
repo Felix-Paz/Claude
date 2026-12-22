@@ -12,8 +12,8 @@ import { Down, Gear, NavIcon } from './icons';
 import { cls } from './shared';
 
 /** Snow is only there when the place has a ski hill and the season is near enough to say something about it. */
-const tabs = (): [Tab, string][] => [['now', tr('Now', 'Ahora')], ['rain', tr('Rain', 'Lluvia')], ['days', tr('Days', 'Días')], ['ahead', tr('Ahead', 'Meses')], ...(snowOpen.value ? [['snow', tr('Snow', 'Nieve')] as [Tab, string]] : [])];
-const VIEW = { now: Now, rain: Rain, days: Days, ahead: Ahead, snow: Snow };
+const tabs = (): [Tab, string][] => [['now', tr('Now', 'Ahora')], ['days', tr('Days', 'Días')], ['rain', tr('Rain', 'Lluvia')], ['ahead', tr('Ahead', 'Meses')], ...(snowOpen.value ? [['snow', tr('Snow', 'Nieve')] as [Tab, string]] : [])];
+const VIEW = { now: Now, days: Days, rain: Rain, ahead: Ahead, snow: Snow };
 
 /** A strip of printed dots, used wherever one flat colour meets another. */
 function stipple() {
@@ -28,13 +28,18 @@ function useFrame() {
   const read = () => ({ w: innerWidth, h: innerHeight, wide: matchMedia(WIDE).matches }), [s, set] = useState(read);
   useEffect(() => { const on = () => set((p) => { const n = read(); return n.w === p.w && Math.abs(n.h - p.h) < 140 && !n.wide ? p : n; }); addEventListener('resize', on); return () => removeEventListener('resize', on); }, []); return s;
 }
+/** How tall the strip for the clock and the camera is. Only an app on the home screen has one, and it can arrive late or change with a turn of the phone. */
+function useSafe() {
+  const [top, set] = useState(0);
+  useLayoutEffect(() => { const el = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'safe' })), read = () => set(el.offsetHeight), o = new ResizeObserver(read); read(); o.observe(el); return () => { o.disconnect(); el.remove(); }; }, []); return top;
+}
 /** The island ducks out of the way while the page is being read downwards, and is back with the first move up. */
 function useDuck() {
   const [away, set] = useState(false);
-  useEffect(() => { let last = scrollY, run = 0; const on = () => { const y = Math.max(0, scrollY), end = document.documentElement.scrollHeight - innerHeight, d = y - last; last = y; run = d * run > 0 ? run + d : d; if (y < 40 || y > end - 28) set(false); else if (run > 14) set(true); else if (run < -8) set(false); }; addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []); return away;
+  useEffect(() => { let last = scrollY, run = 0; const on = () => { const y = Math.max(0, scrollY); document.documentElement.classList.toggle('past', y > (document.querySelector<HTMLElement>('.poster')?.offsetHeight ?? 0) - 50); const end = document.documentElement.scrollHeight - innerHeight, d = y - last; last = y; run = d * run > 0 ? run + d : d; if (y < 40 || y > end - 28) set(false); else if (run > 14) set(true); else if (run < -8) set(false); }; addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []); return away;
 }
 function App() {
-  const { h, w, wide } = useFrame(), V = VIEW[tab.value], p = place.value, H = wide ? h * 1.07 : Math.min(h, w * 2.2, 1100), away = useDuck(), all = tabs(), at = Math.max(0, all.findIndex(([k]) => k === tab.value));
+  const { h, w, wide } = useFrame(), safe = useSafe(), V = VIEW[tab.value], p = place.value, H = wide ? h * 1.07 : Math.min(h, w * 2.2, 1100), away = useDuck(), all = tabs(), at = Math.max(0, all.findIndex(([k]) => k === tab.value));
   // New boxes come in from the side you are heading to. A new place comes up from below, like its landscape.
   const was = useRef({ at, id: p.id, dir: 0 }); if (was.current.at !== at || was.current.id !== p.id) was.current = { at, id: p.id, dir: was.current.id !== p.id ? 0 : Math.sign(at - was.current.at) };
   useLayoutEffect(() => scrollTo(0, 0), [tab.value, p.id]);
@@ -43,7 +48,7 @@ function App() {
   const nav = <nav class={cls(away && !wide && 'away')} aria-label={tr('Sections', 'Secciones')} style={{ '--n': all.length, '--at': at }}><i aria-hidden />{all.map(([k, n]) => <a key={k} href={k === 'now' ? '#' : '#' + k} aria-current={tab.value === k ? 'page' : undefined} onClick={(e) => { e.preventDefault(); if (tab.value === k) scrollTo({ top: 0, behavior: still.value ? 'auto' : 'smooth' }); tab.value = k; }}>{NavIcon[k]}<span>{n}</span></a>)}</nav>;
   return (
     <div class={cls('app', wide && 'wide', 't-' + tab.value)}>
-      <div class="stagebox"><Poster height={H} view={h} wide={wide} />
+      <div class="stagebox"><Poster height={H} view={h} wide={wide} safe={safe} />
         <header class="top"><button type="button" class="where" onClick={() => (sheet.value = 'places')} aria-label={`${p.name}. ${tr('Change place', 'Cambiar de lugar')}`}><b key={p.id}>{p.name}</b><Down /></button><button type="button" class="ico" aria-label={tr('Settings', 'Ajustes')} onClick={() => (sheet.value = 'settings')}><Gear /></button></header>
       </div>
       <main>{wide && nav}<div class="page" key={tab.value + p.id} style={{ '--dir': was.current.dir }}><V /></div>{problem.value && forecast.value && <p class="made">{problem.value}</p>}</main>

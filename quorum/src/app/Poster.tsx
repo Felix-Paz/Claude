@@ -8,9 +8,8 @@ import { lightFor, themeOf, type Theme } from '../scene/theme';
 import { contrast, hex } from '../scene/color';
 import { paintSky } from '../scene/sky';
 import type { Air, Stage } from '../scene/stage';
-import { clockNow, forecast, pack, peek, place, places, placeId, shownStretch, still, tab, winter, inSeason, slopes } from './store';
-import { cap, pct, snow, tempNum, tr } from '../engine/words';
-import { mainMonth } from '../engine/outlook';
+import { clockNow, forecast, pack, peek, horizon, place, places, placeId, still, tab, winter, inSeason, slopes } from './store';
+import { pct, snow, tempNum, tr } from '../engine/words';
 import { cls, shownDay } from './shared';
 
 export const WIDE = '(min-width: 1000px) and (min-height: 560px)';
@@ -44,7 +43,7 @@ const moonPath = (lit: number, age: number) => { const k = 1 - 2 * lit, wax = ag
 const RING = '°', ringless = (w: string) => <>{w.slice(0, -1)}<span class="ringless">{RING}</span></>;
 export function bigWord(f: Forecast | null, h: Hour | null): string {
   const t = tab.value; if (t === 'days') return tr('7 days', '7 días');
-  if (t === 'ahead') { const s = shownStretch.value; return s ? cap(mainMonth(s)) : ''; }
+  if (t === 'ahead') return horizon.value === 13 ? tr('3 months', '3 meses') : tr('6 months', '6 meses');
   if (t === 'snow') { const m = slopes.value, w = winter.value; if (inSeason.value && m) return snow(m.days.slice(0, 3).reduce((s, d) => s + d.cm.mid, 0)); return w ? `${Math.round((w.expect / w.normal) * 100)}%` : ''; }
   if (!f || !h) return ''; if (t === 'rain') { const d = shownDay(f); return `${pct(d === f.days[0] ? d.pLeft : d.p)}%`; }
   return `${tempNum(h.t)}`.replace('-', '−') + RING;
@@ -53,21 +52,22 @@ export function bigWord(f: Forecast | null, h: Hour | null): string {
 const measure = (() => { let el: HTMLSpanElement | null = null; const memo = new Map<string, number>(); return (s: string) => { const hit = memo.get(s); if (hit) return hit; el ??= Object.assign(document.body.appendChild(document.createElement('span')), { className: 'big ruler' }); el.textContent = s; const w = el.getBoundingClientRect().width / 100; if (document.fonts.check('800 20px Truculenta')) memo.set(s, w); return w; }; })();
 
 let stage: Stage | null = null; export const theStage = () => stage;
-export function Poster({ height, view, wide }: { height: number; view: number; wide: boolean }) {
+/** `safe` is the strip a phone keeps for its clock and camera. The place's name starts below it, so everything else has to as well. */
+export function Poster({ height, view, wide, safe }: { height: number; view: number; wide: boolean; safe: number }) {
   const box = useRef<HTMLDivElement>(null), gl = useRef<HTMLCanvasElement>(null), a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null), front = useRef(0), painted = useRef(''), set = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0), [fonts, setFonts] = useState(false), [ready, setReady] = useState(false);
   const p = place.value, f = forecast.value, i = peek.value ?? f?.nowIndex ?? 0, h = f?.hours[i] ?? null;
   // On a short screen the landscape on Now gives up height, so the answer about rain is in sight, above the bar, from the start.
-  const shift = wide ? 0 : ({ now: Math.min(0.2, Math.max(0.055, 0.68 - (view - 326) / height)), rain: 0.055, days: 0.215, ahead: 0.215, snow: 0.055 } as const)[tab.value] - ((p.scene === 'mountain' || p.scene === 'barrio') && (tab.value === 'days' || tab.value === 'ahead') ? 0.045 : 0), words = tab.value === 'days' || tab.value === 'ahead';
+  const words = tab.value === 'days' || tab.value === 'ahead', roomy = Math.max(0, 0.055 - safe / height), shift = wide ? 0 : ({ now: Math.min(0.2, Math.max(roomy, 0.68 - (view - 326) / height)), rain: roomy, days: 0.2 - safe / height, ahead: 0.2 - safe / height, snow: roomy } as const)[tab.value] - ((p.scene === 'mountain' || p.scene === 'barrio') && words ? 0.045 : 0);
   const theme = useMemo(() => { if (h) return themeAt(p, h); const s = sun(clockNow() * 1000, p.lat, p.lon); return themeOf(p.scene, lightFor('few', s.alt, s.az < 180, 20)); }, [h, p]); // before the forecast is in, at least the time of day is right
   useEffect(() => { const o = new ResizeObserver(() => setW(box.current!.clientWidth)); o.observe(box.current!); void document.fonts.load('800 100px Truculenta').then(() => setFonts(true)); return () => o.disconnect(); }, []);
-  const word = bigWord(f, h), k = fonts && word ? measure(word) : 0, room = height * (0.485 - shift) - (wide ? 70 : words ? 62 : 74), squeeze = tab.value === 'now' && !wide ? Math.min(1, Math.max(0, (shift - 0.075) / 0.08)) : 0, free = words && !wide ? 0.735 * w - (p.scene === 'city' ? 0.14 * w : 18) - 4 : Infinity, // on a phone a word ends where the sun begins
-    size = k ? Math.min((room / 0.7) * (1 - 0.3 * squeeze), free / k, (0.915 * (wide ? Math.min(w, height * 0.98) : w) * (words ? (wide ? (p.scene === 'mountain' ? 0.84 : p.scene === 'city' ? 0.74 : 1) : ROOM[p.scene] ?? 1) : 1)) / k) : 0;
+  const word = bigWord(f, h), k = fonts && word ? measure(word) : 0, room = height * (0.485 - shift) - (wide ? 70 + Math.max(0, safe - 12) : 74 + safe), squeeze = tab.value === 'now' && !wide ? Math.min(1, Math.max(0, (shift - 0.075) / 0.08)) : 0, from = p.scene === 'city' ? (w > 600 ? 0.225 : 0.14) * w : 18, free = words && !wide ? (p.scene === 'city' && w > 600 ? 0.67 : 0.735) * w - from - 4 : Infinity, // on a phone a word ends where the sun begins; in the city, between the dome and the obelisk
+    size = k ? Math.min(((room - (tab.value === 'now' ? Math.min(44, safe) : 0)) / 0.7) * (1 - 0.3 * squeeze), free / k, (0.915 * (wide ? Math.min(w, height * 0.98) : w) * (words ? (wide ? (p.scene === 'mountain' ? 0.84 : p.scene === 'city' ? 0.74 : 1) : ROOM[p.scene] ?? 1) : 1)) / k) : 0;
   // A short word floats up until only its feet are behind the landscape.
   const lift = Math.max(0, Math.min(room - size * 0.7, height * 0.115 + (shift > 0.1 ? height * 0.02 : 0)));
   // The sun, or the moon, is the degree sign. When neither is out the printed ring takes its place, so there is always exactly one circle. Where the big word is not a temperature it has the sky to itself, except beside a percent sign: there it has set.
   const up = h && w ? orbOf(p, h) : null, now = tab.value === 'now' && size > 0, degree = now && !!up, last = useRef<Moon | null>(null); if (up) last.current = up.moon;
-  const at = degree ? { x: w / 2 + (k * size) / 2 - 0.136 * size, y: height * 0.485 - lift - 0.6 * size, r: 0.122 * size } : up && words ? { x: w * 0.83, y: height * (0.485 - shift) * 0.36 + shift * height + 26, r: Math.min(wide ? 58 : 32, w * 0.082) } : null, orb = at && { ...at, moon: up!.moon }, rest = { x: w * (tab.value === 'now' ? 0.74 : 0.8), y: height * 0.6, r: Math.min(46, w * 0.09) }, show = orb ?? { ...rest, moon: last.current };
+  const at = degree ? { x: w / 2 + (k * size) / 2 - 0.136 * size, y: height * 0.485 - lift - 0.6 * size, r: 0.122 * size } : up && words ? { x: w * 0.83, y: (height * (0.485 - shift) - safe) * 0.36 + safe + shift * height + 28, r: Math.min(wide ? 58 : 32, w * 0.082) } : null, orb = at && { ...at, moon: up!.moon }, rest = { x: w * (tab.value === 'now' ? 0.74 : 0.8), y: height * 0.6, r: Math.min(46, w * 0.09) }, show = orb ?? { ...rest, moon: last.current };
   useEffect(() => wear(theme), [theme]);
 
   // Sky: two sheets of paper, the fresh one fades in over the old one.
@@ -96,7 +96,7 @@ export function Poster({ height, view, wide }: { height: number; view: number; w
   useEffect(() => { if (!ready) return; const o = new IntersectionObserver(([e]) => stage?.play(e.isIntersecting && !still.value)); o.observe(box.current!); const v = () => stage?.play(!document.hidden && !still.value); document.addEventListener('visibilitychange', v); return () => { o.disconnect(); document.removeEventListener('visibilitychange', v); }; }, [ready]);
 
   // The word on its way out sinks behind the landscape while the next one rises.
-  const key = p.id + tab.value, style = { fontSize: `${size}px`, textAlign: words && !wide ? 'left' : 'center', paddingLeft: words && !wide ? (p.scene === 'city' ? '14%' : '18px') : 0, bottom: `${height * 0.515 - size * 0.112 + lift}px`, color: theme.num, visibility: size ? 'visible' : 'hidden' } as const;
+  const key = p.id + tab.value, style = { fontSize: `${size}px`, textAlign: words && !wide ? 'left' : 'center', paddingLeft: words && !wide ? `${from}px` : 0, bottom: `${height * 0.515 - size * 0.112 + lift}px`, color: theme.num, visibility: size ? 'visible' : 'hidden' } as const;
   type Gone = { key: string; word: string; bare: boolean; style: typeof style }; const kept = useRef<Gone | null>(null), [gone, setGone] = useState<Gone | null>(null);
   useLayoutEffect(() => { const was = kept.current; if (was && was.key !== key && was.word && !still.value) setGone(was); kept.current = { key, word, bare: degree, style }; });
   return (
