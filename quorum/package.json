@@ -1,0 +1,33 @@
+{
+  "name": "quorum",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A personal weather app. Many forecasts vote, one answer comes out.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "collect": "tsx collector/collect.ts",
+    "backtest": "tsx collector/backtest.ts",
+    "climate": "tsx collector/climate.ts"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.12.0",
+    "preact": "^11.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@openmeteo/file-format-wasm": "^0.0.21",
+    "@openmeteo/file-reader": "^0.0.21",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "h5wasm": "^0.11.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

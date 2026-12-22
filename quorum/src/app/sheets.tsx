@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { APP, IMPERIAL, METRIC, deg, degrees, pct, tr, type Prefs } from '../engine/words';
+import type { Place } from '../engine/places';
+import { search, type Found } from '../data/openmeteo';
+import { add, choose, forecastFor, load, makeFirst, move, place, placeId, places, raw, remove, score, settings, sheet, still, type Settings as Chosen } from './store';
+import { Cross, Down, Mark, SkyIcon } from './icons';
+import { cls } from './shared';
+import { airAt, themeAt, theStage } from './Poster';
+import { themeOf } from '../scene/theme';
+
+/** A panel over everything. Closes with the button, Escape, or a tap outside. */
+export function Sheet({ title, back, children }: { title: string; back?: () => void; children: preact.ComponentChildren }) {
+  const d = useRef<HTMLDialogElement>(null), close = () => { const x = d.current!; x.classList.add('out'); setTimeout(() => { x.close(); sheet.value = null; }, still.value ? 0 : 200); };
+  useEffect(() => { d.current!.showModal(); document.documentElement.classList.add('held'); return () => document.documentElement.classList.remove('held'); }, []);
+  return <dialog ref={d} class="sheet" aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => e.target === d.current && close()}><div class="sheet-in"><header>{back && <button type="button" class="ico back" aria-label={tr('Back to settings', 'Volver a ajustes')} onClick={back}><Down /></button>}<h1>{title}</h1><button type="button" class="ico" aria-label={tr('Close', 'Cerrar')} onClick={close}><Cross /></button></header>{children}</div></dialog>;
+}
+
+/** Tiny printed stills of each place in its own weather, drawn once by the same stage and kept. */
+const stills = new Map<string, HTMLCanvasElement>();
+function Portrait({ p }: { p: Place }) {
+  const el = useRef<HTMLDivElement>(null), f = forecastFor(p), h = f?.hours[f.nowIndex], th = h ? themeAt(p, h) : themeOf(p.scene, 'day'), key = p.id + th.id;
+  useEffect(() => { let id = 0; const go = () => { const s = theStage(); if (!s) { id = window.setTimeout(go, 300); return; } let c = stills.get(key); if (!c) { c = s.portrait(p.scene, th, h ? airAt(p, h) : { cloud: 20, mm: 0, snow: false, storm: 0, gust: 10, wd: 0, fog: 0, alt: 45, az: 0, snowLine: null }, 112, 84); stills.set(key, c); } el.current?.replaceChildren(c); }; id = window.setTimeout(go, 40 + 60 * places.value.indexOf(p)); return () => clearTimeout(id); }, [key]);
+  return <div class="still" style={{ background: `linear-gradient(${th.sky[0]}, ${th.sky[1]} 45%, ${th.sky[2]})` }} ref={el} aria-hidden />;
+}
+
+export function Places() {
+  const [edit, setEdit] = useState(false), [q, setQ] = useState(''), [hits, setHits] = useState<Found[] | null>(null), [err, setErr] = useState('');
+  useEffect(() => { if (q.trim().length < 2) { setHits(null); setErr(''); return; } const c = new AbortController(), t = setTimeout(() => search(q.trim(), c.signal, settings.value.lang).then((r) => { setHits(r); setErr(r.length ? '' : tr(`Nothing called ${q.trim()}. Try the nearest town.`, `No hay nada llamado ${q.trim()}. Probá con el pueblo más cercano.`)); }).catch((e) => { if (!c.signal.aborted) { setHits([]); setErr(tr('Search needs a connection.', 'Para buscar hace falta conexión.')); } void e; }), 280); return () => { clearTimeout(t); c.abort(); }; }, [q]);
+  const go = (id: string) => { placeId.value = id; const d = document.querySelector('dialog.sheet') as HTMLDialogElement | null; d?.dispatchEvent(new Event('cancel', { cancelable: true })); };
+  return (
+    <Sheet title={tr('Places', 'Lugares')}>
+      <div class="tools"><input type="search" placeholder={tr('Add a town or beach', 'Agregar un pueblo o playa')} aria-label={tr('Add a town or beach', 'Agregar un pueblo o playa')} value={q} onInput={(e) => setQ(e.currentTarget.value)} />{!q && <button type="button" class="pill" aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? tr('Done', 'Listo') : tr('Edit', 'Editar')}</button>}</div>
+      {q ? <>{err && <p class="fine">{err}</p>}<ul class="found">{hits?.map((x) => <li key={x.lat + '' + x.lon}><button type="button" onClick={() => { add(x); void load(place.value); setQ(''); go(place.value.id); }}><b>{x.name}</b><span>{x.region}</span></button></li>)}</ul></> : (
+        <ol class={cls('places', edit && 'edit')}>{places.value.map((p, i) => { const f = forecastFor(p), h = f?.hours[f.nowIndex], d = f?.days[0]; return (
+          <li key={p.id} class={cls(p.id === placeId.value && 'on')}>
+            <button type="button" class="go" aria-current={p.id === placeId.value} onClick={() => !edit && go(p.id)} tabIndex={edit ? -1 : 0}><Portrait p={p} /><span class="who"><b>{p.name}</b><small>{i === 0 && edit && settings.value.openPlace === 'first' ? tr('Opens first', 'Abre primero') : p.region}</small></span>{!edit && (h && d ? <span class="wx"><SkyIcon sky={h.sky} night={h.alt < -1} size={30} /><b>{deg(h.t)}</b><small>{d.pLeft < 0.07 ? tr('Dry', 'Seco') : `${pct(d.pLeft)}% ${tr('rain', 'lluvia')}`}</small></span> : <span class="wx"><small>{raw.value[p.id] ? '' : tr('Loading', 'Cargando')}</small></span>)}</button>
+            {edit && <span class="ed"><button type="button" disabled={i === 0} aria-label={tr(`Put ${p.name} first`, `Poner ${p.name} primero`)} onClick={() => makeFirst(p.id)}>{tr('First', 'Primero')}</button><button type="button" class="ico" aria-label={tr(`Move ${p.name} up`, `Subir ${p.name}`)} disabled={i === 0} onClick={() => move(p.id, -1)}><Tri /></button><button type="button" class="ico" aria-label={tr(`Move ${p.name} down`, `Bajar ${p.name}`)} disabled={i === places.value.length - 1} onClick={() => move(p.id, 1)}><Tri down /></button><button type="button" class="ico" aria-label={tr(`Remove ${p.name}`, `Quitar ${p.name}`)} disabled={places.value.length < 2} onClick={() => remove(p.id)}><Cross /></button></span>}
+          </li>); })}</ol>)}
+      {!q && <p class="fine">{edit ? (settings.value.openPlace === 'first' ? tr('The first place is the one that opens with the app.', 'El primer lugar es el que se abre con la app.') : '') : tr('You can also swipe across the landscape to change place.', 'También podés deslizar el paisaje para cambiar de lugar.')}</p>}
+    </Sheet>
+  );
+}
+const Tri = ({ down }: { down?: boolean }) => <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden style={{ transform: down ? 'rotate(180deg)' : '' }}><path d="M10 4.2 17 14H3Z" fill="currentColor" stroke="currentColor" stroke-width={2} stroke-linejoin="round" /></svg>;
+
+/** One choice out of a few. */
+function Pick<T extends string | number>({ name, value, of, set }: { name: string; value: T | null; of: [T, string][]; set: (v: T) => void }) {
+  return <div class="set-row"><span>{name}</span><div class="seg" role="group" aria-label={name}>{of.map(([v, n]) => <button key={v} type="button" aria-pressed={value === v} onClick={() => set(v)}>{n}</button>)}</div></div>;
+}
+export function Settings() {
+  const s = settings.value, same = (u: Partial<Prefs>) => (Object.keys(u) as (keyof Prefs)[]).every((k) => s[k] === u[k]), set = <K extends keyof Chosen>(k: K) => (v: Chosen[K]) => choose({ [k]: v } as Partial<Chosen>);
+  return (
+    <Sheet title={tr('Settings', 'Ajustes')}>
+      <div class="col">
+        <section class="rows"><Pick name={tr('Language', 'Idioma')} value={s.lang} of={[['en', 'English'], ['es', 'Español']]} set={set('lang')} /><Pick name={tr('Clock', 'Reloj')} value={s.clock} of={[[24, '24 h'], [12, '12 h']]} set={set('clock')} /></section>
+        <section class="rows"><h2>{tr('Units', 'Unidades')}</h2>
+          <Pick name={tr('System', 'Sistema')} value={same(METRIC) ? 'm' : same(IMPERIAL) ? 'i' : null} of={[['m', tr('Metric', 'Métrico')], ['i', tr('Imperial', 'Imperial')]]} set={(v) => choose(v === 'm' ? METRIC : IMPERIAL)} />
+          <Pick name={tr('Temperature', 'Temperatura')} value={s.temp} of={[['C', '°C'], ['F', '°F']]} set={set('temp')} />
+          <Pick name={tr('Rain and snow', 'Lluvia y nieve')} value={s.rain} of={[['mm', tr('mm, cm', 'mm, cm')], ['in', tr('inches', 'pulgadas')]]} set={set('rain')} />
+          <Pick name={tr('Wind', 'Viento')} value={s.wind} of={[['km/h', 'km/h'], ['mph', 'mph'], ['knots', tr('knots', 'nudos')], ['m/s', 'm/s']]} set={set('wind')} /></section>
+        <section class="rows"><h2>{tr('When it opens', 'Al abrir')}</h2>
+          <Pick name={tr('Place', 'Lugar')} value={s.openPlace} of={[['first', places.value[0].name], ['last', tr('Last seen', 'El último')]]} set={set('openPlace')} />
+          <Pick name={tr('Screen', 'Pantalla')} value={s.openTab} of={[['now', tr('Now', 'Ahora')], ['rain', tr('Rain', 'Lluvia')], ['days', tr('Days', 'Días')], ['ahead', tr('Ahead', 'Meses')]]} set={set('openTab')} />
+          <div class="set-row"><span>{tr('Moving landscape', 'Paisaje en movimiento')}</span><button type="button" class="switch" role="switch" aria-checked={!s.still} aria-label={tr('Moving landscape', 'Paisaje en movimiento')} onClick={() => choose({ still: !s.still })}><i /></button></div></section>
+        <button type="button" class="next" onClick={() => (sheet.value = 'about')}><Mark size={46} /><span><b>{tr('How it works', 'Cómo funciona')}</b><small>{tr('In half a minute', 'En medio minuto')}</small></span><Down /></button>
+      </div>
+    </Sheet>
+  );
+}
+
+export function About() {
+  const miss = score.value?.t.QUORUM?.[1];
+  return (
+    <Sheet title={tr('How it works', 'Cómo funciona')} back={() => (sheet.value = 'settings')}>
+      <div class="col">
+        <div class="brandline"><Mark size={64} /><p>{tr(`Every forecast is wrong somewhere. ${APP} learns which ones to believe, and gives you one answer.`, `Todos los pronósticos fallan en algún lado. ${APP} aprende a cuáles creerles y te da una sola respuesta.`)}</p></div>
+        <ol class="steps">{([[tr('It gathers', 'Junta'), tr('Forecasts from weather centres around the world, several times a day.', 'Pronósticos de centros meteorológicos de todo el mundo, varias veces por día.')],
+          [tr('It checks', 'Revisa'), tr('Every hour it looks at what really happened at the nearest airport.', 'Cada hora mira qué pasó de verdad en el aeropuerto más cercano.')],
+          [tr('It learns', 'Aprende'), tr('Whoever gets your place right counts for more. Whoever keeps missing stops counting.', 'El que acierta en tu lugar pesa más. El que falla seguido deja de contar.')]] as const).map(([a, b]) => <li key={a}><b>{a}</b><p>{b}</p></li>)}</ol>
+        {miss != null && <section><h2>{tr('How close it gets', 'Cuánto se acerca')}</h2><p>{tr(`In tests, its temperature a day ahead was off by ${degrees(miss, 1)} on average.`, `En las pruebas, su temperatura con un día de anticipación erró ${degrees(miss, 1)} en promedio.`)}</p></section>}
+        <section><h2>{tr('Credits', 'Créditos')}</h2><p class="fine">{tr('Forecast data by', 'Datos de pronóstico de')} <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), SMN Argentina (CC BY 2.5 AR), MET Norway (CC BY 4.0), Pirate Weather, Visual Crossing, <a href="https://www.weatherapi.com/">WeatherAPI.com</a>, Tomorrow.io, Weatherbit, OpenWeather. {tr('Airport reports from NOAA. Climate from ERA5, Copernicus Climate Change Service. Type: Truculenta and Archivo by Omnibus-Type, Buenos Aires. For warnings that matter, check your national weather service.', 'Informes de aeropuertos de la NOAA. Clima de ERA5, Copernicus Climate Change Service. Tipografías: Truculenta y Archivo, de Omnibus-Type, Buenos Aires. Por alertas que importan, consultá al servicio meteorológico nacional.')}</p></section>
+      </div>
+    </Sheet>
+  );
+}
