@@ -21,6 +21,9 @@ export const SOURCES: Source[] = [
   { id: 'geps', name: 'GEPS', kind: 'ensemble', api: 'gem_global_ensemble' }, // ECCC, Canada. 21 Canadian runs.
   { id: 'icon-eps', name: 'ICON-EPS', kind: 'ensemble', api: 'icon_seamless_eps' }, // DWD, Germany. 40 German runs.
   { id: 'wn2', name: 'WeatherNext 2', kind: 'ensemble', api: 'google_weathernext2_ensemble' }, // Google DeepMind. 64 machine-learned runs from Google.
+  { id: 'aifs-ens', name: 'AIFS ensemble', kind: 'ensemble', api: 'ecmwf_aifs025_ensemble' }, // European Centre. 51 machine-learned runs.
+  { id: 'aigefs', name: 'AIGEFS', kind: 'ensemble', api: 'ncep_aigefs025' }, // NOAA, United States. 31 machine-learned American runs.
+  { id: 'mogreps', name: 'Met Office ensemble', kind: 'ensemble', api: 'ukmo_global_ensemble_20km' }, // Met Office, United Kingdom. 18 British runs, nine days ahead.
   { id: 'smn', name: 'SMN WRF', kind: 'local' }, // Servicio Meteorológico Nacional, Argentina. Argentina’s own 4 km model. The only one that sees the hills and the river breeze.
   { id: 'metno', name: 'Yr', kind: 'blend' }, // MET Norway. The Norwegian service behind yr.no.
   { id: 'pirate', name: 'Pirate Weather', kind: 'blend' }, // Pirate Weather. An open rebuild of Dark Sky.

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { SERVICES, Refused, Sheet, ready } from '../collector/feeds';
 import { answer, budget, newLedger, plan, refuse, spend, type Feed } from '../collector/quota';
 import { extremes, fallen, isWet, lastReport, note, wetHours, type Log } from '../collector/observe';
-import { family, gather } from '../collector/ensembles';
+import { ensembles, family, gather } from '../collector/ensembles';
 import { judge, type Issue, type Sheet as Marks } from '../collector/judge';
 import { SkillBook } from '../src/engine/skill';
+import { SOURCES } from '../src/data/sources';
 
 const start = Date.UTC(2026, 11, 21, 3) / 1000, clock = { start, hours: 96 }, at = { id: 'benavidez', lat: -34.41, lon: -58.69, elev: 4 }, H = 3600, iso = (t: number) => new Date(t * 1000).toISOString().slice(0, 19) + 'Z';
 const hours = (n: number, f: (t: number, i: number) => unknown) => Array.from({ length: n }, (_, i) => f(start + i * H, i));
@@ -58,6 +59,13 @@ describe('what happened', () => {
 describe('ensembles', () => {
   const time = Array.from({ length: 96 }, (_, i) => start - 3 * H + i * H), mk = (wet: number) => Object.fromEntries(Array.from({ length: 10 }, (_, m) => [m ? `precipitation_member${String(m).padStart(2, '0')}_gem_global_ensemble` : 'precipitation_gem_global_ensemble', time.map((_, i) => (m < wet && i >= 30 && i < 33 ? 2 : 0))]));
   it('finds every member under either naming', () => { expect(family({ precipitation: [], precipitation_member01: [], precipitation_probability: [], temperature_2m: [] }, 'precipitation')).toHaveLength(2); expect(family({ precipitation_gem_global_ensemble: [], precipitation_member01_gem_global_ensemble: [], precipitation_hours: [] }, 'precipitation', 'gem_global_ensemble')).toHaveLength(2); });
+  it('waits its turn when the free minute is used up, and gives up on a longer limit', async () => {
+    const all = SOURCES.filter((x) => x.kind === 'ensemble').length, no = (reason: string) => new Response(JSON.stringify({ reason }), { status: 429 }), plain = Object.fromEntries(Object.entries(mk(6)).map(([k, v]) => [k.replace('_gem_global_ensemble', ''), v])), yes = () => new Response(JSON.stringify({ hourly: { time, ...plain } }));
+    let n = 0, slept = 0; const slow = await ensembles([at], clock, -10800, (async () => (++n === 3 || n === 6 ? no('Minutely API request limit exceeded. Please try again in one minute.') : yes())) as typeof fetch, async (ms) => { slept += ms; });
+    expect(slow.failed).toEqual([]); expect(slow.out.benavidez.length).toBe(all); expect(slept).toBeGreaterThanOrEqual(120e3);
+    n = 0; slept = 0; const shut = await ensembles([at], clock, -10800, (async () => (n++, no('Daily API request limit exceeded.'))) as typeof fetch, async (ms) => { slept += ms; }); expect(shut.failed.length).toBe(all); expect(n).toBe(all); expect(slept).toBe(0);
+    n = 0; const stuck = await ensembles([at], clock, -10800, (async () => (n++, no('Minutely API request limit exceeded.'))) as typeof fetch, async () => {}); expect(stuck.failed.length).toBe(all); expect(n).toBe(all + 3);
+  });
   it('counts the members that rain', () => { const v = gather('geps', { time, ...mk(6) } as never, clock, -10800)!; expect(v.v.pop![28]).toBeCloseTo(0.6); expect(v.v.p![28]).toBeCloseTo(1.2); expect(v.days!['2026-12-22']).toEqual({ mm: 3.6, pop: 0.6 }); });
 });
 
