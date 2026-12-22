@@ -18,7 +18,7 @@ export async function ensembles(pts: Point[], clock: Clock, utc: number, get: ty
   const out: Record<string, Voice[]> = {}, failed: string[] = []; let rests = 0;
   // Together they ask for more than a free minute holds. When the service says to try again in a minute, do that, three times at most a round.
   const ask = async (q: URLSearchParams): Promise<Response> => {
-    const r = await get(`${ENS}?${q}`, { signal: AbortSignal.timeout(45000) }); if (r.ok) return r;
+    const go = () => get(`${ENS}?${q}`, { signal: AbortSignal.timeout(45000) }), r = await go().catch(async () => { await rest(3e3); return go(); }); if (r.ok) return r; // a dropped connection gets one more try
     const why = ((await r.json().catch(() => null)) as { reason?: string } | null)?.reason ?? `HTTP ${r.status}`; if (!/minutely/i.test(why) || rests >= 3) throw new Error(why);
     rests++; await rest(62e3); return ask(q);
   };
