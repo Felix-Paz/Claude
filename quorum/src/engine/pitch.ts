@@ -1,10 +1,10 @@
 /**
- * One paragraph on why these fifteen days are the ones to be there. Every number in it comes from the outlook;
+ * One paragraph on why these are the days to be there. Every number in it comes from the outlook;
  * what the numbers are good for depends on the place, so that part is written place by place.
  */
-import type { Far, Stretch } from './outlook';
+import type { Plan, Stretch } from './outlook';
 import { sunTimes } from './sun';
-import { cap, clock, dates, deg, month, tempNum, tr, wind } from './words';
+import { cap, clock, dates, deg, tempNum, tr, wind } from './words';
 
 export interface Spot { id: string; name: string; lat: number; lon: number }
 type Say = [en: string, es: string];
@@ -26,26 +26,30 @@ function use(p: Spot, hi: number, m: number): string {
   return tr(...(USE[p.id] ?? ANYWHERE).find(([t]) => hi >= t)![1]);
 }
 
-export function pitch(p: Spot, utc: number, days: Far[], all: Stretch[], s: Stretch): string {
+/** Over a week or more, days with rain can be counted. On a short trip a chance per day says more than "one of three". */
+export const perDay = (wet: number, n: number) => Math.max(5, Math.round((wet / n) * 20) * 5);
+
+export function pitch(p: Spot, utc: number, { all, best: s, n }: Plan): string {
   const avg = (f: (x: Stretch) => number) => all.reduce((a, x) => a + f(x), 0) / all.length, gain = s.parts.map((v, k) => v - avg((x) => x.parts[k])), k = gain.reduce((m, g, i) => (g > gain[m] ? i : m), 0), top = (f: (x: Stretch) => number, slack: number) => all.every((x) => f(x) >= f(s) - slack);
-  const end = month(days.at(-1)!.date), until = tr(`between now and ${end}`, `de acá a ${end}`), wet = Math.round(s.wetDays), usual = Math.round(avg((x) => x.wetDays)), hi = avg((x) => x.hi), hot = s.hi >= hi, out: string[] = [];
+  const count = n >= 8, wet = count ? Math.round(s.wetDays) : perDay(s.wetDays, n), usual = count ? Math.round(avg((x) => x.wetDays)) : perDay(avg((x) => x.wetDays), n), hi = avg((x) => x.hi), hot = s.hi >= hi, out: string[] = [];
   let warmth = true;
-  if (gain[k] < 0.006) out.push(tr(`The weather in ${p.name} hardly changes ${until}, so go when it suits you. These dates come out just ahead.`, `El tiempo en ${p.name} casi no cambia ${until}: andá cuando te quede cómodo. Estas fechas quedan apenas adelante.`));
+  if (all.length === 1) out.push(tr(`Your dates leave room for these ${n} days in ${p.name} and no others.`, `Tus fechas dan justo para estos ${n} días en ${p.name}.`));
+  else if (gain[k] < 0.006) out.push(tr(`The weather in ${p.name} hardly changes between your dates, so go when it suits you. These come out just ahead.`, `El tiempo en ${p.name} casi no cambia entre tus fechas: andá cuando te quede cómodo. Estos días quedan apenas adelante.`));
   else if (k === 0) {
-    const n = usual > wet ? tr(`rain on ${wet} of the 15, when ${usual} is normal`, `llueve en ${wet} de los 15, cuando lo normal son ${usual}`) : tr(`rain on about ${wet} of the 15`, `llueve en unos ${wet} de los 15`);
-    out.push(top((x) => x.wetDays, 0.15) ? tr(`No 15 days in ${p.name} are drier ${until}: ${n}.`, `No hay 15 días más secos en ${p.name} ${until}: ${n}.`) : tr(`These days are drier than most in ${p.name} ${until}: ${n}.`, `Son días más secos que la mayoría en ${p.name} ${until}: ${n}.`));
+    const rain = count ? (usual > wet ? tr(`rain on about ${wet} of the ${n}, when ${usual} is usual`, `llueve en unos ${wet} de los ${n}, cuando lo normal son ${usual}`) : tr(`rain on about ${wet} of the ${n}`, `llueve en unos ${wet} de los ${n}`)) : usual > wet ? tr(`a ${wet}% chance of rain each day, when ${usual}% is usual`, `${wet}% de probabilidad de lluvia por día, cuando lo normal es ${usual}%`) : tr(`about a ${wet}% chance of rain each day`, `cerca de ${wet}% de probabilidad de lluvia por día`);
+    out.push(top((x) => x.wetDays, n * 0.01) ? tr(`Between your dates, these are the driest ${n} days in ${p.name}: ${rain}.`, `Entre tus fechas, son los ${n} días más secos en ${p.name}: ${rain}.`) : tr(`These ${n} days are drier than most of your dates in ${p.name}: ${rain}.`, `Son ${n} días más secos que la mayoría de tus fechas en ${p.name}: ${rain}.`));
   } else if (k === 1) {
-    if (hot) out.push(top((x) => -x.hi, 0.3) ? tr(`These are the warmest 15 days in ${p.name} ${until}.`, `Son los 15 días más cálidos en ${p.name} ${until}.`) : tr(`These days are warmer than most in ${p.name} ${until}.`, `Son días más cálidos que la mayoría en ${p.name} ${until}.`));
-    else { warmth = false; out.push(tr(`The heat in ${p.name} lets up: afternoons near ${deg(s.hi)}, when ${deg(hi)} is normal ${until}.`, `El calor en ${p.name} afloja: tardes de ${deg(s.hi)}, cuando lo normal ${until} son ${deg(hi)}.`)); }
-  } else if (k === 2) out.push(tr(`The wind in ${p.name} eases: gusts near ${wind(s.g)}, when ${wind(avg((x) => x.g))} is normal ${until}.`, `El viento en ${p.name} afloja: ráfagas de ${wind(s.g)}, cuando lo normal ${until} son ${wind(avg((x) => x.g))}.`));
-  else out.push(tr(`${p.name} gets its clearest skies ${until}.`, `${p.name} tiene sus cielos más despejados ${until}.`));
-  const mid = Date.parse(s.from + 'T12:00Z') + 7 * 864e5, set = sunTimes(mid, p.lat, p.lon).set, light = set ? tr(`light until ${clock(Math.round(set / 3e5) * 300, utc)}`, `luz hasta las ${clock(Math.round(set / 3e5) * 300, utc)}`) : '', m = new Date(mid).getUTCMonth();
+    if (hot) out.push(top((x) => -x.hi, 0.3) ? tr(`Between your dates, these are the warmest ${n} days in ${p.name}.`, `Entre tus fechas, son los ${n} días más cálidos en ${p.name}.`) : tr(`These ${n} days are warmer than most of your dates in ${p.name}.`, `Son ${n} días más cálidos que la mayoría de tus fechas en ${p.name}.`));
+    else { warmth = false; out.push(tr(`The heat in ${p.name} lets up: afternoons near ${deg(s.hi)}, when your other dates are closer to ${deg(hi)}.`, `El calor en ${p.name} afloja: tardes de ${deg(s.hi)}, cuando en tus otras fechas rondan los ${deg(hi)}.`)); }
+  } else if (k === 2) out.push(tr(`The wind in ${p.name} eases: gusts near ${wind(s.g)}, when your other dates are closer to ${wind(avg((x) => x.g))}.`, `El viento en ${p.name} afloja: ráfagas de ${wind(s.g)}, cuando en tus otras fechas rondan los ${wind(avg((x) => x.g))}.`));
+  else out.push(tr(`Between your dates, these ${n} days have the clearest skies in ${p.name}.`, `Entre tus fechas, estos ${n} días tienen los cielos más despejados en ${p.name}.`));
+  const mid = Date.parse(s.from + 'T12:00Z') + (n >> 1) * 864e5, set = sunTimes(mid, p.lat, p.lon).set, light = set ? tr(`light until ${clock(Math.round(set / 3e5) * 300, utc)}`, `luz hasta las ${clock(Math.round(set / 3e5) * 300, utc)}`) : '', m = new Date(mid).getUTCMonth();
   const facts = [warmth && tr(`afternoons near ${deg(s.hi)}`, `tardes de ${deg(s.hi)}`), tr(`nights near ${tempNum(s.lo)}°`, `noches de ${tempNum(s.lo)}°`).replace('-', '−'), light].filter(Boolean) as string[], last = facts.pop()!;
   out.push(`${cap(facts.join(', '))} ${tr('and', 'y')} ${last}: ${use(p, s.hi, m)}.`);
-  const other = all.filter((x) => Math.abs(x.i - s.i) >= 15).reduce<Stretch | null>((a, b) => (a && a.score >= b.score ? a : b), null);
+  const other = gain[k] < 0.006 ? null : all.filter((x) => Math.abs(x.i - s.i) >= n).reduce<Stretch | null>((a, b) => (a && a.score >= b.score ? a : b), null);
   if (other) {
     const lose = s.parts.map((v, i) => v - other.parts[i]), j = lose.reduce((q, g, i) => (g > lose[q] ? i : q), 0), hotter = other.hi > s.hi, but = s.score - other.score < 0.01 ? tr('almost as good', 'casi igual de buenos') : tr(['with more rain', hotter ? 'with more heat' : 'cooler', 'with more wind', 'with more cloud'], ['con más lluvia', hotter ? 'con más calor' : 'más frescos', 'con más viento', 'con más nubes'])[j];
-    out.push(tr(`If you can’t go then, try ${dates(other.from, other.to)}, ${but}.`, `Si no podés, probá ${dates(other.from, other.to)}, ${but}.`));
+    out.push(tr(`Second choice: ${dates(other.from, other.to)}, ${but}.`, `Segunda opción: ${dates(other.from, other.to)}, ${but}.`));
   }
   return out.join(' ');
 }

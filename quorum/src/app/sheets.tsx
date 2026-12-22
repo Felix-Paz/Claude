@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { APP, IMPERIAL, METRIC, deg, degrees, pct, tr, type Prefs } from '../engine/words';
 import type { Place } from '../engine/places';
 import { search, type Found } from '../data/openmeteo';
-import { add, choose, forecastFor, load, makeFirst, move, placeId, places, raw, remove, score, settings, sheet, still, type Settings as Chosen } from './store';
+import { add, choose, forecastFor, here, load, locate, makeFirst, move, placeId, places, raw, refused, remove, score, settings, sheet, still, type Settings as Chosen } from './store';
 import { Cross, Down, Mark, SkyIcon } from './icons';
 import { cls } from './shared';
 import { CALM, airAt, themeAt, theStage } from './Poster';
@@ -48,10 +48,10 @@ export function Places() {
       {q ? <>{err && <p class="fine">{err}</p>}<ul class="found">{hits?.map((x) => <li key={x.lat + '' + x.lon}><button type="button" onClick={() => { const id = add(x); go(id); }}><b>{x.name}</b><span>{x.region}</span></button></li>)}</ul></> : (
         <ol class={cls('places', edit && 'edit')}>{places.value.map((p, i) => { const f = forecastFor(p), h = f?.hours[f.nowIndex], d = f?.days[0]; return (
           <li key={p.id} class={cls(p.id === placeId.value && 'on')}>
-            <button type="button" class="go" aria-current={p.id === placeId.value} onClick={() => !edit && go(p.id)} tabIndex={edit ? -1 : 0}><Portrait p={p} calm={calm} /><span class="who"><b>{p.name}</b><small>{i === 0 && edit && settings.value.openPlace === 'first' ? tr('Opens first', 'Abre primero') : p.region}</small></span>{!edit && (h && d ? <span class="wx"><SkyIcon sky={h.sky} night={h.alt < -1} size={30} /><b>{deg(h.t)}</b><small>{d.pLeft < 0.07 ? tr('Dry', 'Seco') : `${pct(d.pLeft)}% ${tr('rain', 'lluvia')}`}</small></span> : <span class="wx"><small>{raw.value[p.id] ? '' : tr('Loading', 'Cargando')}</small></span>)}</button>
+            <button type="button" class="go" aria-current={p.id === placeId.value} onClick={() => !edit && go(p.id)} tabIndex={edit ? -1 : 0}><Portrait p={p} calm={calm} /><span class="who"><b>{p.name}</b><small>{i === 0 && edit && settings.value.openPlace === 'first' ? tr('Opens first', 'Abre primero') : p.id === here.value ? tr('You are here', 'Estás acá') : p.region}</small></span>{!edit && (h && d ? <span class="wx"><SkyIcon sky={h.sky} night={h.alt < -1} size={30} /><b>{deg(h.t)}</b><small>{d.pLeft < 0.07 ? tr('Dry', 'Seco') : `${pct(d.pLeft)}% ${tr('rain', 'lluvia')}`}</small></span> : <span class="wx"><small>{raw.value[p.id] ? '' : tr('Loading', 'Cargando')}</small></span>)}</button>
             {edit && <span class="ed"><button type="button" disabled={i === 0} aria-label={tr(`Put ${p.name} first`, `Poner ${p.name} primero`)} onClick={() => makeFirst(p.id)}>{tr('First', 'Primero')}</button><button type="button" class="ico" aria-label={tr(`Move ${p.name} up`, `Subir ${p.name}`)} disabled={i === 0} onClick={() => move(p.id, -1)}><Tri /></button><button type="button" class="ico" aria-label={tr(`Move ${p.name} down`, `Bajar ${p.name}`)} disabled={i === places.value.length - 1} onClick={() => move(p.id, 1)}><Tri down /></button><button type="button" class="ico" aria-label={tr(`Remove ${p.name}`, `Quitar ${p.name}`)} disabled={places.value.length < 2} onClick={() => remove(p.id)}><Cross /></button></span>}
           </li>); })}</ol>)}
-      {!q && <p class="fine">{edit ? (settings.value.openPlace === 'first' ? tr('The first place is the one that opens with the app.', 'El primer lugar es el que se abre con la app.') : '') : tr('You can also swipe across the landscape to change place.', 'También podés deslizar el paisaje para cambiar de lugar.')}</p>}
+      {!q && <p class="fine">{edit ? (settings.value.openPlace === 'first' ? settings.value.here ? tr('The first place opens with the app, unless you are at another one of these.', 'El primer lugar se abre con la app, salvo que estés en otro de estos.') : tr('The first place is the one that opens with the app.', 'El primer lugar es el que se abre con la app.') : '') : tr('You can also swipe across the landscape to change place.', 'También podés deslizar el paisaje para cambiar de lugar.')}</p>}
     </Sheet>
   );
 }
@@ -60,6 +60,9 @@ const Tri = ({ down }: { down?: boolean }) => <svg viewBox="0 0 20 20" width={18
 /** One choice out of a few. */
 function Pick<T extends string | number>({ name, value, of, set }: { name: string; value: T | null; of: [T, string][]; set: (v: T) => void }) {
   return <div class="set-row"><span>{name}</span><div class="seg" role="group" aria-label={name}>{of.map(([v, n]) => <button key={v} type="button" aria-pressed={value === v} onClick={() => set(v)}>{n}</button>)}</div></div>;
+}
+function Switch({ name, on, set, note }: { name: string; on: boolean; set: (v: boolean) => void; note?: string }) {
+  return <><div class={cls('set-row', note && 'noted')}><span>{name}</span><button type="button" class="switch" role="switch" aria-checked={on} aria-label={name} onClick={() => set(!on)}><i /></button></div>{note && <p class="fine note" aria-live="polite">{note}</p>}</>;
 }
 export function Settings() {
   const s = settings.value, same = (u: Partial<Prefs>) => (Object.keys(u) as (keyof Prefs)[]).every((k) => s[k] === u[k]), set = <K extends keyof Chosen>(k: K) => (v: Chosen[K]) => choose({ [k]: v } as Partial<Chosen>);
@@ -73,9 +76,10 @@ export function Settings() {
           <Pick name={tr('Rain and snow', 'Lluvia y nieve')} value={s.rain} of={[['mm', tr('mm, cm', 'mm, cm')], ['in', tr('inches', 'pulgadas')]]} set={set('rain')} />
           <Pick name={tr('Wind', 'Viento')} value={s.wind} of={[['km/h', 'km/h'], ['mph', 'mph'], ['knots', tr('knots', 'nudos')], ['m/s', 'm/s']]} set={set('wind')} /></section>
         <section class="rows"><h2>{tr('When it opens', 'Al abrir')}</h2>
-          <Pick name={tr('Place', 'Lugar')} value={s.openPlace} of={[['first', places.value[0].name], ['last', tr('Last seen', 'El último')]]} set={set('openPlace')} />
-          <Pick name={tr('Screen', 'Pantalla')} value={s.openTab} of={[['now', tr('Now', 'Ahora')], ['rain', tr('Rain', 'Lluvia')], ['days', tr('Days', 'Días')], ['ahead', tr('Ahead', 'Meses')]]} set={set('openTab')} />
-          <div class="set-row"><span>{tr('Moving landscape', 'Paisaje en movimiento')}</span><button type="button" class="switch" role="switch" aria-checked={!s.still} aria-label={tr('Moving landscape', 'Paisaje en movimiento')} onClick={() => choose({ still: !s.still })}><i /></button></div></section>
+          <Switch name={tr('Where I am', 'Donde estoy')} on={s.here} set={(v) => { choose({ here: v }); if (v) locate(true); }} note={refused.value ? tr('Your phone is not sharing your location with this app. Allow it in the phone’s settings and turn this on again.', 'Tu teléfono no comparte tu ubicación con esta app. Permitilo en los ajustes del teléfono y volvé a activarlo.') : tr('If you are at one of your places, it opens there. Your location never leaves your phone.', 'Si estás en uno de tus lugares, abre ahí. Tu ubicación no sale del teléfono.')} />
+          <Pick name={s.here ? tr('Otherwise', 'Si no') : tr('Place', 'Lugar')} value={s.openPlace} of={[['first', places.value[0].name], ['last', tr('Last seen', 'El último')]]} set={set('openPlace')} />
+          <Pick name={tr('Screen', 'Pantalla')} value={s.openTab} of={[['now', tr('Now', 'Ahora')], ['days', tr('Days', 'Días')], ['rain', tr('Rain', 'Lluvia')], ['ahead', tr('Ahead', 'Meses')]]} set={set('openTab')} />
+          <Switch name={tr('Moving landscape', 'Paisaje en movimiento')} on={!s.still} set={(v) => choose({ still: !v })} /></section>
         <button type="button" class="next" onClick={() => (sheet.value = 'about')}><Mark size={46} /><span><b>{tr('How it works', 'Cómo funciona')}</b><small>{tr('In half a minute', 'En medio minuto')}</small></span><Down /></button>
       </div>
     </Sheet>

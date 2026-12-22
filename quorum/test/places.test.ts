@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import ICON from '../collector/icon-cells.json';
-import { FIRST_SEVEN, PLACES, PRACTICE, STATIONS, withNew, type Place } from '../src/engine/places';
+import { FIRST_SEVEN, PLACES, PRACTICE, STATIONS, nearest, withNew, type Place } from '../src/engine/places';
 import { season, seasonNear, type Winter } from '../src/engine/snow';
 import type { Climate } from '../src/engine/outlook';
 import { SCENES } from '../src/scene/places';
@@ -34,4 +34,11 @@ describe('the ski season', () => {
     const miss = (day: number | null) => W.reduce((a, w, i) => { const f = w.at.mid.fall!; return a + Math.abs(season(W.filter((_, j) => j !== i), w.y, undefined, day ? { cm: f[day / 7 - 1], day } : undefined).expect - w.at.mid.cm); }, 0) / W.length;
     const [before, june, july, august] = [null, 28, 56, 84].map(miss); expect(june).toBeLessThan(before * 0.8); expect(july).toBeLessThan(june); expect(august).toBeLessThan(before * 0.4);
   });
+});
+
+describe('opening where you are', () => {
+  const at = (lat: number, lon: number, l = PLACES) => nearest(l, lat, lon)?.id ?? null;
+  it('knows each place from the inside', () => { for (const p of PLACES) expect(at(p.lat, p.lon)).toBe(p.id); });
+  it('takes the closest of several near ones', () => { expect([at(-34.4, -58.65), at(-34.47, -58.53), at(-34.58, -58.43), at(-41.13, -71.31)]).toEqual(['benavidez', 'san-isidro', 'buenos-aires', 'catedral']); });
+  it('says nothing when nowhere is close, or the place was removed', () => { expect([at(-34.92, -57.95), at(-31.4, -64.2), at(0, 0), at(-34.95, -54.94, PLACES.filter((p) => p.id !== 'punta-del-este')), at(0, 0, [])]).toEqual([null, null, null, null, null]); });
 });

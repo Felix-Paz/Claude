@@ -19,10 +19,10 @@ export function Now() {
       <div class="lead"><h1>{headline(f)}</h1><p>{airLeft(f)}</p></div>
       <Bolts f={f} />
       <Glass f={f} />
-      <Ask f={f} />
       <Panel class="day" title={night ? tr('Tonight', 'Esta noche') : tr('The rest of today', 'Lo que queda de hoy')} side={peek.value == null ? <span class="side">{deg(today.lo)} {tr('to', 'a')} {deg(today.hi)}</span> : <button type="button" class="pill mini-pill" onClick={() => (peek.value = null)}>{tr('Now', 'Ahora')}</button>}><HoursLeft f={f} /></Panel>
       <Stamps f={f} h={h} d={d} />
       <SunPath f={f} d={today} at={h.at} />
+      <Ask f={f} />
     </>
   );
 }
@@ -38,13 +38,14 @@ function Bolts({ f }: { f: Forecast }) {
     </Panel>
   );
 }
-/** One tap from someone who can see the sky beats every model for the next few hours. Asked only when rain is about. */
+/** Someone at the window beats every model for the next few hours. A yes means it is raining at this moment: when it began is not asked, and nothing is assumed about it. */
 function Ask({ f }: { f: Forecast }) {
-  const id = place.value.id, h = f.hours[f.nowIndex], t = told.value[id], fresh = t && now.value - t.at < 2 * 3600, about = Math.max(...f.hours.slice(f.nowIndex, f.nowIndex + 3).map((x) => x.p)) >= 0.25 || h.p >= 0.12; if (!fresh && !about) return null;
-  const snow = /snow|sleet/.test(h.sky), at = t ? clock(t.at, f.where.utc) : '', since = `${/^0?1:/.test(at) ? 'a la' : 'a las'} ${at}`, here = place.value.name;
+  const id = place.value.id, h = f.hours[f.nowIndex], t = told.value[id], fresh = t && now.value - t.at < 2 * 3600, about = h.c >= 60 || Math.max(...f.hours.slice(f.nowIndex, f.nowIndex + 3).map((x) => x.p)) >= 0.08; if (!fresh && !about) return null; // under a clear sky there is nothing to ask
+  const snow = /snow|sleet/.test(h.sky), at = t ? clock(t.at, f.where.utc) : '', since = `${/^0?1:/.test(at) || at.startsWith('1 ') ? 'a la' : 'a las'} ${at}`, q = snow ? tr('Look outside: is it snowing?', 'Mirá afuera: ¿está nevando?') : tr('Look outside: is it raining?', 'Mirá afuera: ¿está lloviendo?');
   return (
-    <Panel class="ask"><h2 aria-live="polite">{!fresh ? (snow ? tr(`Is it snowing in ${here}?`, `¿Está nevando en ${here}?`) : tr(`Is it raining in ${here}?`, `¿Está lloviendo en ${here}?`)) : t.wet ? tr(`You said it was raining at ${at}`, `Dijiste que llovía ${since}`) : tr(`You said it was dry at ${at}`, `Dijiste que no llovía ${since}`)}</h2>
-      <div>{!fresh ? <><button type="button" class="pill" onClick={() => tell(id, true)}>{tr('Yes', 'Sí')}</button><button type="button" class="pill" onClick={() => tell(id, false)}>No</button></> : <button type="button" class="pill" onClick={() => tell(id, !t.wet)}>{t.wet ? tr('It stopped', 'Ya paró') : tr('It started', 'Empezó')}</button>}</div>
+    <Panel class="ask"><h2>{q}</h2>
+      <div class="seg yes-no" role="group" aria-label={q}>{[true, false].map((v) => <button key={String(v)} type="button" aria-pressed={!!fresh && t.wet === v} onClick={() => tell(id, v)}>{v ? tr('Yes', 'Sí') : 'No'}</button>)}</div>
+      <p class="fine" aria-live="polite">{fresh ? <>{tr(`You said so at ${at}, and the next hours count on it.`, `Lo dijiste ${since}, y las próximas horas lo tienen en cuenta.`)} <button type="button" class="undo" onClick={() => tell(id, null)}>{tr('Undo', 'Deshacer')}</button></> : tr(`If you are in ${place.value.name}, your answer corrects the next few hours.`, `Si estás en ${place.value.name}, tu respuesta corrige las próximas horas.`)}</p>
     </Panel>
   );
 }

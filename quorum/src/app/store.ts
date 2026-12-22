@@ -1,9 +1,9 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
-import { FIRST_SEVEN, PLACES, STATIONS, withNew, type Place, type StationId } from '../engine/places';
+import { FIRST_SEVEN, PLACES, STATIONS, nearest, withNew, type Place, type StationId } from '../engine/places';
 import { fuse, type Forecast, type Report, type Told, type Voice } from '../engine/fuse';
 import { SkillBook, type SkillDump } from '../engine/skill';
 import { METRIC, tr, usePrefs, type Prefs } from '../engine/words';
-import { daysAhead, stretches } from '../engine/outlook';
+import { daysAhead, plan, type Trip } from '../engine/outlook';
 import { mountain, season, seasonNear, type Band, type Mountain, type Pack, type Season } from '../engine/snow';
 import type { Climate, LongRange } from '../engine/outlook';
 import { voicesFromOpenMeteo, type OmResponse } from '../data/sources';
@@ -12,7 +12,7 @@ import { lightning, type Flashes } from '../data/lightning';
 import { hear } from '../data/metar';
 import type { Lightning } from '../engine/storms';
 
-export type Tab = 'now' | 'rain' | 'days' | 'ahead' | 'snow';
+export type Tab = 'now' | 'days' | 'rain' | 'ahead' | 'snow';
 export type Sheet = null | 'places' | 'settings' | 'about';
 /** What the collector leaves behind for each place: raw model runs, the sources that need keys, and the airport's last report. */
 export interface NowFile { at: number; om: OmResponse; voices: Voice[]; report: Report | null }
@@ -24,15 +24,18 @@ const keep = (k: string, v: unknown) => { try { localStorage.setItem('quorum.' +
 
 export const places = signal<Place[]>(withNew(get<Place[]>('places', []), get<string[]>('known', FIRST_SEVEN))); keep('known', PLACES.map((p) => p.id));
 /** Everything on the settings page. The language starts out as the device's own. */
-export interface Settings extends Prefs { still: boolean; openTab: Exclude<Tab, 'snow'>; openPlace: 'first' | 'last' }
-export const settings = signal<Settings>({ lang: navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en', clock: 24, ...METRIC, still: false, openTab: 'now', openPlace: 'first', ...get<Partial<Settings>>('settings', {}), ...forced() });
+export interface Settings extends Prefs { still: boolean; openTab: Exclude<Tab, 'snow'>; openPlace: 'first' | 'last'; /** open where the person is, when that place is saved */ here: boolean }
+export const settings = signal<Settings>({ lang: navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en', clock: 24, ...METRIC, still: false, openTab: 'now', openPlace: 'first', here: true, ...get<Partial<Settings>>('settings', {}), ...forced() });
 export const choose = (x: Partial<Settings>) => (settings.value = { ...settings.value, ...x });
 /** For looking at a version of the app without changing anything: ?lang=es&units=us&clock=12 */
 function forced(): Partial<Settings> { const q = new URLSearchParams(location.search), l = q.get('lang'); return { ...(l === 'es' || l === 'en' ? { lang: l } : {}), ...(q.get('units') === 'us' ? { temp: 'F' as const, wind: 'mph' as const, rain: 'in' as const } : {}), ...(q.get('clock') === '12' ? { clock: 12 as const } : {}) }; }
 usePrefs(() => settings.value);
-export const placeId = signal(new URLSearchParams(location.search).get('place') ?? (settings.value.openPlace === 'last' ? get('last', places.value[0].id) : places.value[0].id));
+const asLink = new URLSearchParams(location.search).get('place'), before = get('last', ''), home = settings.value.openPlace === 'last' && places.value.some((p) => p.id === before) ? before : places.value[0].id;
+/** The saved place the phone was in when it last knew. For a few hours that is the best guess, so the app can open there without waiting. */
+const stood = get<{ id: string; at: number } | null>('here', null), hunch = settings.value.here && stood && Date.now() / 1000 - stood.at < 6 * 3600 && places.value.some((p) => p.id === stood.id) ? stood.id : null;
+export const placeId = signal(asLink ?? hunch ?? home);
 export const place = computed(() => places.value.find((p) => p.id === placeId.value) ?? places.value[0]);
-export const tab = signal<Tab>((['now', 'rain', 'days', 'ahead', 'snow'].find((t) => location.hash === '#' + t) as Tab) ?? settings.value.openTab);
+export const tab = signal<Tab>((['now', 'days', 'rain', 'ahead', 'snow'].find((t) => location.hash === '#' + t) as Tab) ?? settings.value.openTab);
 export const sheet = signal<Sheet>(null);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)'); const reducedNow = signal(reduced.matches); reduced.addEventListener('change', () => (reducedNow.value = reduced.matches));
 export const still = computed(() => settings.value.still || reducedNow.value);
@@ -52,6 +55,19 @@ export const climate = signal<Climate | null>(null);
 export const score = signal<Score | null>(null);
 export const pack = signal<{ at: number; packs: Record<Band, Pack>; fell: Record<Band, number>; june?: Record<Band, number> } | null>(null);
 export const far = signal<Record<string, LongRange>>({});
+
+/* ---------- Where you are ---------- */
+/** The saved place this phone is in right now. Null when it is somewhere else, or nobody said. */
+export const here = signal<string | null>(null), refused = signal(false);
+let busyHands = false; for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, () => (busyHands = true), { capture: true, passive: true });
+/** Asks the phone where it is and opens that place if it is saved. The position is compared here and forgotten: it is not stored or sent anywhere. Someone who is already using the app is left where they are. */
+export function locate(byHand = false) {
+  if (!settings.value.here || (!byHand && (asLink || pin)) || !('geolocation' in navigator)) return; busyHands = false; const opened = placeId.value;
+  navigator.geolocation.getCurrentPosition(({ coords: c }) => {
+    const p = c.accuracy < 15000 ? nearest(places.value, c.latitude, c.longitude) : null; here.value = p?.id ?? null; refused.value = false; keep('here', p && { id: p.id, at: Math.floor(Date.now() / 1000) });
+    if (!byHand && !busyHands && !sheet.value && placeId.value === opened) placeId.value = p?.id ?? (opened === hunch ? home : opened);
+  }, (e) => { if (e.code === 1) { refused.value = true; choose({ here: false }); } }, { maximumAge: 5 * 60e3, timeout: 12e3 }); // a no is a no: it is not asked again until the switch is turned on
+}
 
 /* ---------- This minute ---------- */
 /** Read by the phone itself, so none of it depends on how lately the collector ran. */
@@ -94,15 +110,20 @@ export const inSeason = computed(() => { const m = today.value.slice(5); return 
 export const snowOpen = computed(() => !!place.value.ski && seasonNear(today.value));
 effect(() => { if (tab.value === 'snow' && !snowOpen.value) tab.value = 'now'; });
 
-/** The long view for this place: every day out to the horizon, and the best 15 in a row. */
-export const horizon = signal<13 | 26>(13), farPick = signal<number | null>(null);
-export const ahead = computed(() => { const c = climate.value, p = place.value; if (!c?.places[p.id]) return null; const days = daysAhead(c, p.id, today.value, horizon.value * 7, far.value[p.id], forecast.value); return { days, ...stretches(days) }; });
-export const shownStretch = computed(() => { const a = ahead.value; return a && a.all[Math.min(a.all.length - 1, farPick.value ?? a.best.i)]; });
+/** The long view for this place, day by day for half a year, and as much of it as the page is showing. */
+export const horizon = signal<13 | 26>(13);
+const halfYear = computed(() => { const c = climate.value, p = place.value; return c?.places[p.id] ? daysAhead(c, p.id, today.value, 182, far.value[p.id], forecast.value) : null; });
+export const ahead = computed(() => halfYear.value?.slice(0, horizon.value * 7) ?? null);
+/** The trip being planned. It belongs to the person and not to the place, so it stays the same from one place to the next. */
+export const trip = signal<Trip>({ n: 7, from: null, to: null, ...get<Partial<Trip>>('trip', {}) }); effect(() => keep('trip', trip.value));
+export const planned = computed(() => { const d = halfYear.value; return d && { days: d, ...plan(d, trip.value) }; });
+/** Other dates someone is comparing with the best ones: the first day, counted from tomorrow. */
+export const tripPick = signal<number | null>(null); effect(() => { trip.value; placeId.value; tripPick.value = null; });
 
 /** Which hour the page is showing. Null is live. */
 export const peek = signal<number | null>(null);
 export const dayPick = signal<string | null>(null);
-effect(() => { placeId.value; batch(() => { peek.value = null; dayPick.value = null; farPick.value = null; }); });
+effect(() => { placeId.value; batch(() => { peek.value = null; dayPick.value = null; }); });
 effect(() => { const t = tab.value; if (t !== 'now') peek.value = null; history.replaceState(null, '', location.pathname + location.search + (t === settings.peek().openTab ? '' : '#' + t)); });
 
 /* ---------- Loading ---------- */
@@ -157,12 +178,14 @@ export async function loadNormals(p: Place) {
   climate.value = { ...climate.value!, places: { ...climate.value!.places, [p.id]: { weeks, enso: Array(4).fill({ hi: 0, rain: 0, rHi: 0, rRain: 0, mm: 0 }) } } };
 }
 export async function boot() {
+  locate();
   const [s, c, k, sc] = await Promise.all([json<SkillDump>('skill.json'), json<Climate>('climate.json'), json<NonNullable<typeof pack.value>>('pack.json'), json<Score>('score.json')]);
   batch(() => { book.value = s ? SkillBook.load(s) : new SkillBook(); climate.value = c; pack.value = k; score.value = sc; });
   effect(() => { const p = place.value; void load(p); untracked(() => void look(p)); });
   effect(() => { if (tab.value === 'ahead') { void loadFar(place.value); void loadNormals(place.value); } if (tab.value === 'snow') void loadFar(place.value); });
   effect(() => { if (sheet.value !== 'places') return; const l = places.value, t = setTimeout(() => l.forEach((p) => void load(p)), 560); return () => clearTimeout(t); }); // once the menu has stopped moving
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { now.value = clockNow(); void load(place.value); void look(place.value); } });
+  let left = 0; // coming back after a while is opening it again
+  document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else if (Date.now() - left > 15 * 60e3) locate(); if (!document.hidden) { now.value = clockNow(); void load(place.value); void look(place.value); } });
   setInterval(() => { if (!document.hidden) { void load(place.value); void look(place.value); } }, 10 * 60e3);
 }
 

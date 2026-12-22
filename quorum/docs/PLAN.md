@@ -92,7 +92,7 @@ The curves have one or two numbers each and were fitted on those same days, so e
 
 Fitted on 19 September to 16 December 2026 and then tried on January and February 2026, which it had not seen: thunder this hour went from 0.0179 to 0.0120, the next hour from 0.0174 to 0.0136, and rain this hour from 0.0293 to 0.0259.
 
-**This minute.** The phone also reads the nearest airport's report by itself, from MET Norway's copy, whenever the shared data has none from the last 35 minutes. And when rain is about, the front page asks whether it is raining there. The answer counts like an airport at zero distance for four hours, beats any airport that has not reported for an hour since, and never leaves the phone. It corrects the forecast, but it does not teach the skill book: people answer when something looks off, and learning from only those moments would bend the record.
+**This minute.** The phone also reads the nearest airport's report by itself, from MET Norway's copy, whenever the shared data has none from the last 35 minutes. And when it is cloudy or rain is about, the last box on the front page asks "Look outside: is it raining?", with a yes/no switch. Yes means it is raining at the moment of the tap. Nothing is assumed about when it started. The answer counts like an airport at zero distance for four hours, beats any airport that has not reported for an hour since, and never leaves the phone. It corrects the forecast, but it does not teach the skill book: people answer when something looks off, and learning from only those moments would bend the record.
 
 Tried and left out:
 
@@ -165,9 +165,11 @@ The best are asked first, inside a budget that makes each allowance last its day
 
 ## Months ahead
 
-The Ahead tab is about the selected place only, for the next three or six months. It draws temperature, days with rain and gusts on one shared line of time, and lights up the best 15 days in a row to be there. The window can be dragged to compare other dates.
+The Ahead tab is about the selected place only, for the next three or six months: a sentence on where the weather is heading, then the months, then the weeks, with temperature, days with rain and gusts on one shared line of time.
 
-**The best 15 days.** Every run of 15 days gets a score: 42% dry days, 33% afternoons near 23 to 29°, 13% little wind, 12% clear sky. The highest wins, and `src/engine/pitch.ts` writes the paragraph that argues for it: what those days are like, what they are good for at that place, and what sets them apart from the rest of the window. Every number in it comes from the outlook.
+**Plan a trip.** The last box on Ahead. The person says how many days they want to go for (2 to 30) and between which dates they are free, and every run of that many days inside those dates gets a score: 42% dry days, 33% afternoons near 23 to 29°, 13% little wind, 12% clear sky. The highest wins, any other day can be touched to compare, and `src/engine/pitch.ts` writes the paragraph that argues for it: what those days are like, what they are good for at that place, and what sets them apart from the other dates. Every number in it comes from the outlook.
+
+**Opening where you are.** If the phone is within 25 km of a saved place, the app opens there. If not, it opens on the main place or the last one seen, as chosen in Settings. The position is compared on the phone and then dropped: it is never stored or sent, only which place matched and when. Refusing the permission turns the setting off, and the app does not ask again.
 
 Nobody can name the weather on a day three months off. Each week shows what is normal there (ERA5, the last thirty years), moved by three things in proportion to what they have earned: the 10-day forecast where it reaches, ECMWF's six-week and seven-month models, and what past El Niño or La Niña years did at that place. The tilt fades with distance.
 

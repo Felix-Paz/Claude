@@ -53,3 +53,7 @@ export const FIRST_SEVEN = ['benavidez', 'san-isidro', 'buenos-aires', 'catedral
 export function withNew(saved: Place[], known: string[]): Place[] {
   if (!saved.length) return PLACES; const mine = saved.map((p) => PLACES.find((q) => q.id === p.id) ?? p); return [...mine, ...PLACES.filter((p) => !known.includes(p.id) && !mine.some((q) => q.id === p.id))];
 }
+/** The saved place someone is standing in, or close enough to share its weather. The position is only compared, never kept. */
+export function nearest<T extends { lat: number; lon: number }>(l: T[], lat: number, lon: number, within = 25): T | null {
+  const km = (p: T) => Math.hypot(p.lat - lat, (p.lon - lon) * Math.cos((lat * Math.PI) / 180)) * 111.2, p = l.reduce<T | null>((a, b) => (a && km(a) <= km(b) ? a : b), null); return p && km(p) <= within ? p : null;
+}
