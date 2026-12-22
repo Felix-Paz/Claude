@@ -1,5 +1,6 @@
 /** What happens once the weather has happened. The backtest and the hourly collector both learn through these, and only these. */
 import { SkillBook, daypart, type Context, type Var } from '../src/engine/skill';
+import type { Obs } from './lib/ghcnh';
 import { learnRain, smear, type RainVote } from '../src/engine/rain';
 
 export type Row = (number | null)[];
@@ -30,4 +31,24 @@ export function learnDay(book: SkillBook, place: string, lead: number, src: DayS
 export const amountCounts = (totals: { mm: number }[], mm: number) => totals.length > 1 && (mm >= 0.5 || mean(totals.map((q) => q.mm)) >= 0.5);
 export function learnAmount(book: SkillBook, place: string, lead: number, totals: { id: string; mm: number }[], mm: number) {
   if (amountCounts(totals, mm)) book.learn('amt', lead, place, 2, totals.map((q) => [q.id, Math.log1p(q.mm) - Math.log1p(mm)]));
+}
+
+/** Did it rain at the airport that local day, by the observer or by the gauge. */
+export function rainedThatDay(o: Obs, h0: number): boolean | null {
+  let seen = 0, wetH = 0, mm = 0, gauges = 0;
+  for (let i = 0; i < 24; i++) { const w = o.wet[h0 + i]; if (w != null) { seen++; wetH += w; } const r = o.r6[h0 + i + 1]; if (r != null) { mm += r; gauges++; } }
+  if (seen < 18) return null;
+  return wetH >= 1 || mm >= 0.2;
+}
+/**
+ * How much fell in a local day. No single record here is good enough: the airports' six-hour gauges are patchy and
+ * full of zeros on days with hours of reported rain, and the reanalysis invents storms that missed the station.
+ * So the observer decides whether it rained, and the gauge and reanalysis together decide how much.
+ */
+export function fellThatDay(o: Obs, era: (number | null)[], h0: number): number | null {
+  const wet = o.wet.slice(h0 + 1, h0 + 25).filter((x) => x != null); if (wet.length < 18) return null;
+  const g = [9, 15, 21, 27].reduce((s, q) => s + (o.r6[h0 + q] ?? 0), 0), e = era.slice(h0 + 1, h0 + 25); if (e.length < 24 || e.some((x) => x == null)) return null;
+  const mm = e.reduce<number>((s, x) => s + x!, 0), n = wet.reduce<number>((s, x) => s + x!, 0);
+  if (!n) return g >= 0.5 ? g : 0;
+  return g >= 0.2 && mm >= 0.2 ? Math.sqrt(g * mm) : Math.max(g, mm, 0.15 * n);
 }

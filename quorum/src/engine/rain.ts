@@ -13,7 +13,7 @@
  * gauges and the airport observers report. Few parameters, shared by every source, so it learns
  * fast and does not chase luck. In the backtest a richer per-source model did worse.
  */
-import { SkillBook, leadBucket, type Context } from './skill';
+import { SkillBook, TUNE, leadBucket, type Context } from './skill';
 
 export const logit = (p: number) => Math.log(p / (1 - p));
 export const expit = (x: number) => 1 / (1 + Math.exp(-x));
@@ -38,10 +38,10 @@ export function ballot(scale: Scale, v: RainVote): Ballot {
 }
 
 const DIM = 4;
-/** Starting coefficients [base, any, real, size], per lead group. Rounded from a fit on three of the six stations. */
+/** Starting coefficients [base, any, real, size], per lead group. What 2.6 years of forecasts and reports taught (February 2024 to 17 September 2026). */
 const THETA: Record<Scale, number[][]> = {
-  h: [[-3, 2.6, 1.6, 0.9], [-2.9, 2.5, 1.5, 0.8], [-2.8, 2.4, 1.4, 0.7], [-2.6, 2.1, 1.2, 0.6]],
-  d: [[-1.7, 2.6, 0.9, 0.4], [-1.7, 2.5, 0.9, 0.4], [-1.6, 2.3, 0.9, 0.4], [-1.3, 1.9, 0.8, 0.3]],
+  h: [[-3.9, 5.3, 0.1, 0.35], [-3.9, 5.3, 0.1, 0.3], [-3.7, 5.3, -0.2, 0.2], [-3.3, 4.1, 0.2, 0.25]],
+  d: [[-2.2, 3.8, 1.1, 0.5], [-2.2, 3.8, 1.1, 0.5], [-2.2, 3.8, 0.8, 0.45], [-1.9, 2.8, 0.9, 0.4]],
 };
 const lg = (lead: number) => Math.min(3, leadBucket(lead));
 
@@ -81,13 +81,13 @@ export function learnRain(b: SkillBook, scale: Scale, lead: number, place: strin
   // Kalman step for a logistic model: big moves while unsure, small ones once settled.
   const f = fit(b, scale, lead, place), v = Math.max(0.02, now.p * (1 - now.p)), x = now.x;
   const Px = Array.from({ length: DIM }, (_, i) => x.reduce((a, xj, j) => a + f.P[i * DIM + j] * xj, 0));
-  const den = 1 / (weight * v) + x.reduce((a, xi, i) => a + xi * Px[i], 0), K = Px.map((q) => q / den);
+  const den = 1 / (weight * TUNE.calm * v) + x.reduce((a, xi, i) => a + xi * Px[i], 0), K = Px.map((q) => q / den);
   const th = f.th.map((t, i) => t + (K[i] * (o - now.p)) / v);
   const P = f.P.map((q, i) => q - K[Math.floor(i / DIM)] * Px[i % DIM]);
-  for (let i = 0; i < DIM; i++) P[i * DIM + i] += 2e-5 * weight; // never fully certain, so it can follow the seasons
+  for (let i = 0; i < DIM; i++) P[i * DIM + i] += TUNE.drift * weight; // never fully certain, so it can follow the seasons
   b.platt[`${scale}${lg(lead)}`] = [...th, ...P];
   const l = (b.platt[`${scale}@${place}`] ??= [0]);
-  l[0] = Math.max(-0.7, Math.min(0.7, l[0] + 0.012 * weight * (o - now.p) - 0.0004 * weight * l[0]));
+  l[0] = Math.max(-0.7, Math.min(0.7, l[0] + TUNE.nudge * weight * (o - now.p) - 0.0004 * weight * l[0]));
 }
 
 /** Timing is the hardest part of a rain forecast, so neighbours in time count a little. */
@@ -100,6 +100,12 @@ export const smear = (p: ArrayLike<number | null>, h: number): number | null => 
 export function reaches(xs: { mm: number; w: number }[], at: number, usual = 0.6, blur = 0.55) {
   const wet = xs.filter((x) => x.mm >= 0.15), tot = wet.reduce((a, x) => a + x.w, 0), k = 0.3;
   return (wet.reduce((a, x) => a + x.w / (1 + Math.exp((-1.7 * (Math.log(x.mm + 0.05) - Math.log(at))) / blur)), 0) + k * usual) / (tot + k);
+}
+/** [share it usually reaches, slope, shift]. Votes on amounts are too timid at both ends; these set them right. Fitted on the 2.6-year replay, checked on a year it had not seen. */
+const REACH: Record<1 | 10, [number, number, number]> = { 1: [0.6, 1.2, 0.35], 10: [0.15, 1.58, 0.42] };
+/** The chance of at least so many millimetres in a day, when the chance of any rain is p. Past the third day the correction fades out: that far ahead being timid is right. */
+export function atLeast(at: 1 | 10, p: number, xs: { mm: number; w: number }[], lead = 24) {
+  const [usual, a, b] = REACH[at], s = Math.min(1, Math.max(0, (at === 1 ? 192 - lead : 144 - lead) / 60)); return Math.min(p, expit((1 + (a - 1) * s) * logit(clamp(p * reaches(xs, at, usual), 0.001)) + b * s));
 }
 /** Weighted quantile of log amounts, each source blurred a little so three sources don't look like three spikes. */
 export function amountRange(xs: { mm: number; w: number }[], lo: number, hi: number, blur = 0.42): [number, number] {

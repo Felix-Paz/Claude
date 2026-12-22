@@ -13,7 +13,7 @@ const pts: Pt[] = set === 'places' ? PLACES.map((p) => ({ ...p, ...LAND[p.id] })
   : [-40, -65].flatMap((lat) => [-180, -135, -90, -45, 0, 45, 90, 135].map((lon) => ({ lat, lon })));   // Antarctic Oscillation rings
 const step = set === 'places' || set === 'stations' ? 1 : 6;
 const meta = (await json<{ crs_wkt: string }>('data/copernicus_era5/static/meta.json'))!;
-const files = set === 'stations' ? [986, 987, 988, 989, 990].map((n) => ({ key: `chunk_${n}`, t0: n * 504 * 36e5 })) : [
+const files = set === 'stations' ? Array.from({ length: 51 }, (_, i) => 940 + i).map((n) => ({ key: `chunk_${n}`, t0: n * 504 * 36e5 })) : [
   ...Array.from({ length: 41 }, (_, i) => ({ key: `year_${1981 + i}`, t0: Date.UTC(1981 + i, 0, 1) })),
   ...Array.from({ length: 87 }, (_, i) => ({ key: `chunk_${904 + i}`, t0: (904 + i) * 504 * 36e5 })),
 ];

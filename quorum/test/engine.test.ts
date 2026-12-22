@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SkillBook } from '../src/engine/skill';
-import { amountRange, learnRain, poolRain, reaches } from '../src/engine/rain';
+import { amountRange, atLeast, learnRain, poolRain, reaches } from '../src/engine/rain';
 import { fuse, type Voice } from '../src/engine/fuse';
 import { dayBrief, headline, rainAnswer, restOfDay } from '../src/engine/brief';
 import { atHeight, newPack, snowRatio, snowShare, stepPack, surface } from '../src/engine/snow';
@@ -27,6 +27,11 @@ describe('who gets listened to', () => {
   it('survives being saved and loaded', () => { const b = new SkillBook(), r = rng(9); for (let d = 0; d < 30; d++) b.learn('hi', 30, 'SAZS', 2, IDS.map((id, i) => [id, r() * i])); const c = SkillBook.load(JSON.parse(JSON.stringify(b.dump()))); b.votes('hi', 30, 'SAZS', 2, IDS).forEach((x, i) => expect(c.votes('hi', 30, 'SAZS', 2, IDS)[i]).toBeCloseTo(x, 2)); });
 });
 
+describe('nonsense from a source', () => {
+  it('reads rain below zero as dry', () => { const ds = cast([...IDS.slice(1).map((id) => voice(id, () => 0.4)), voice('cma', () => -1.33)]).days; for (const d of ds) { expect(Number.isFinite(d.p) && Number.isFinite(d.mm1) && Number.isFinite(d.p10)).toBe(true); expect(d.mm).toBeGreaterThanOrEqual(0); } });
+  it('drops a temperature no other source comes near', () => { const good = cast(IDS.map((id) => voice(id, () => 0))), bad = cast([...IDS.map((id) => voice(id, () => 0)), voice('cma', () => 0, () => -62)]); expect(bad.days[2].hi).toBeCloseTo(good.days[2].hi, 1); expect(bad.hours[40].t0).toBeCloseTo(good.hours[40].t0, 1); });
+});
+
 describe('rain', () => {
   it('is likelier the more of them say so', () => { const p = [0, 1, 2, 3, 4, 5].map((n) => poolRain(new SkillBook(), 'd', 12, 'SADF', 2, IDS.map((id, i) => ({ id, mm: i < n ? 6 : 0 })))!.p); for (let i = 1; i < 6; i++) expect(p[i]).toBeGreaterThan(p[i - 1]); expect(p[0]).toBeLessThan(0.2); expect(p[5]).toBeGreaterThan(0.8); });
   it('stops believing a source that cries wolf', () => {
@@ -34,6 +39,10 @@ describe('rain', () => {
     const says = (g: number, i: number, e: number) => poolRain(b, 'd', 12, 'SADF', 2, [{ id: 'gfs', mm: g }, { id: 'icon', mm: i }, { id: 'gem', mm: e }])!; expect(says(5, 0, 0).p).toBeLessThan(0.2); expect(says(5, 5, 5).p).toBeGreaterThan(0.75); expect(says(5, 5, 5).w[0]).toBeLessThan(says(5, 5, 5).w[1]);
   });
   it('gives a range that widens when they disagree', () => { const a = amountRange([5, 6, 5, 6].map((mm) => ({ mm, w: 0.25 })), 0.2, 0.8), b = amountRange([1, 3, 12, 30].map((mm) => ({ mm, w: 0.25 })), 0.2, 0.8); expect(b[1] - b[0]).toBeGreaterThan((a[1] - a[0]) * 2); });
+  it('never gives a soaking better odds than rain itself, and is bolder near than far', () => {
+    for (const mm of [0, 0.2, 1, 6, 14, 40]) for (const p of [0.01, 0.3, 0.7, 0.99]) for (const lead of [6, 60, 150, 230]) { const xs = [mm, mm * 0.7, mm * 1.4].map((x) => ({ mm: x, w: 1 / 3 })), one = atLeast(1, p, xs, lead), ten = atLeast(10, p, xs, lead); expect(one).toBeLessThanOrEqual(p); expect(ten).toBeLessThanOrEqual(p); expect(ten).toBeGreaterThanOrEqual(0); if (mm <= 14) expect(ten).toBeLessThanOrEqual(one + 1e-9); }
+    const sure = [18, 22, 30].map((mm) => ({ mm, w: 1 / 3 })); expect(atLeast(10, 0.98, sure, 12)).toBeGreaterThan(atLeast(10, 0.98, sure, 200)); expect(atLeast(10, 0.98, sure, 12)).toBeGreaterThan(0.85);
+  });
   it('knows a sprinkle from a real one', () => { expect(reaches([{ mm: 0.2, w: 1 }], 1)).toBeLessThan(0.2); expect(reaches([{ mm: 9, w: 1 }], 1)).toBeGreaterThan(0.85); });
 });
 

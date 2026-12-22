@@ -1,16 +1,19 @@
 /**
  * Replays the archive a day at a time. Each day the engine forecasts using only what it had
  * already seen, then learns from what the stations reported. Nothing peeks ahead.
- *   tsx backtest.ts runsDir obsDir stations-precipitation.json [out.json]
+ *   tsx backtest.ts runsDir obsDir stations-precipitation.json [out.json] [start.json]
+ * start.json is a skill file from replay.ts: the experience to walk in with. Without it the engine starts from nothing.
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { STATIONS, PLACES, type StationId } from '../src/engine/places';
-import { SkillBook, daypart, type Context, type Var } from '../src/engine/skill';
-import { amountRange, poolRain, reaches, solo, type RainVote } from '../src/engine/rain';
-import { amountCounts, dayContext, dayVotes, hourContext, hourVotes, learnAmount, learnDay, learnHour, type DaySaid, type Said } from './verify';
+import { SkillBook, TUNE, daypart, type Var } from '../src/engine/skill';
+import { amountRange, atLeast, poolRain, solo, type RainVote } from '../src/engine/rain';
+import { amountCounts, dayContext, dayVotes, hourContext, hourVotes, learnAmount, learnDay, learnHour, rainedThatDay, fellThatDay, type DaySaid, type Said } from './verify';
+import { sane } from '../src/engine/sane';
 import { parseGhcnh } from './lib/ghcnh';
 
-const [runsDir, obsDir, eraFile, out] = process.argv.slice(2);
+const [runsDir, obsDir, eraFile, out, start] = process.argv.slice(2);
+for (const [k, v] of Object.entries(process.env)) if (k.startsWith('TUNE_')) (TUNE as Record<string, number>)[k.slice(5)] = +v!;
 type Run = { day: string; h: number[]; v: Record<string, (number | null)[][]> };
 const H = 240, st = Object.keys(STATIONS) as StationId[];
 const TZ: Record<StationId, number> = { SADF: -3, SABE: -3, SAZS: -3, SAWE: -3, SULS: -3, SAZR: -3 };
@@ -52,11 +55,12 @@ for (const f of readdirSync(runsDir)) {
     });
   }
 }
-const days = Object.keys(F).sort(), book = new SkillBook();
+const days = Object.keys(F).sort(), book = start ? SkillBook.load(JSON.parse(readFileSync(start, 'utf8'))) : new SkillBook();
 
 // Score sheets: method -> lead day -> [n, sum]
 const sheet: Record<string, Record<string, number[][]>> = {};
-const put = (metric: string, who: string, ld: number, x: number) => { const a = ((sheet[metric] ??= {})[who] ??= Array.from({ length: 10 }, () => [0, 0])); a[ld][0]++; a[ld][1] += x; };
+const daily: Record<string, Record<string, [number, number]>> = {}; let today = ''; // the same scores day by day, to tell a real gain from luck
+const put = (metric: string, who: string, ld: number, x: number) => { if ((who === 'QUORUM' || who === 'mean of all') && ld < 7) { const c = ((daily[`${metric}|${who}|${ld}`] ??= {})[today] ??= [0, 0]); c[0]++; c[1] += x; } const a = ((sheet[metric] ??= {})[who] ??= Array.from({ length: 10 }, () => [0, 0])); a[ld][0]++; a[ld][1] += x; };
 const rel: number[][] = Array.from({ length: 10 }, () => [0, 0, 0]);
 const rel1: number[][] = Array.from({ length: 10 }, () => [0, 0, 0]);
 const rel10: number[][] = Array.from({ length: 10 }, () => [0, 0, 0]);
@@ -65,36 +69,17 @@ const WARM = 21;
 const median = (a: number[]) => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 
-/** Everything about one station and one run at one hour or day, so predict and learn see the same thing. */
-function dayRain(o: ReturnType<typeof parseGhcnh>, h0: number): boolean | null {
-  let seen = 0, wetH = 0, mm = 0, gauges = 0;
-  for (let i = 0; i < 24; i++) { const w = o.wet[h0 + i]; if (w != null) { seen++; wetH += w; } const r = o.r6[h0 + i + 1]; if (r != null) { mm += r; gauges++; } }
-  if (seen < 18) return null;
-  return wetH >= 1 || mm >= 0.2;
-}
 const era = st.map((_, k) => { const a: (number | null)[] = []; for (const f of JSON.parse(readFileSync(eraFile, 'utf8')) as { t0: number; d: (number | null)[][] }[]) f.d[k].forEach((v, i) => { const j = Math.round((f.t0 - t0) / 36e5) + i; if (j >= 0) a[j] = v; }); return a; });
-/**
- * How much fell in a local day. No single record here is good enough: the airports' six-hour gauges are patchy and
- * full of zeros on days with hours of reported rain, and the reanalysis invents storms that missed the station.
- * So the observer decides whether it rained, and the gauge and reanalysis together decide how much.
- */
-function dayMm(o: typeof obs[string], k: number, h0: number): number | null {
-  const wet = o.wet.slice(h0 + 1, h0 + 25).filter((x) => x != null); if (wet.length < 18) return null;
-  const g = [9, 15, 21, 27].reduce((s, q) => s + (o.r6[h0 + q] ?? 0), 0), e = era[k].slice(h0 + 1, h0 + 25); if (e.length < 24 || e.some((x) => x == null)) return null;
-  const mm = e.reduce<number>((s, x) => s + x!, 0), n = wet.reduce<number>((s, x) => s + x!, 0);
-  if (!n) return g >= 0.5 ? g : 0;
-  return g >= 0.2 && mm >= 0.2 ? Math.sqrt(g * mm) : Math.max(g, mm, 0.15 * n);
-}
-
 type Pending = { due: number; fn: () => void };
 let queue: Pending[] = [];
 
 for (let di = 0; di < days.length; di++) {
   const day = days[di], base = (Date.parse(day) - t0) / 36e5, scoring = di >= WARM;
-  if (di) book.age(1);
+  if (di || start) book.age(1);
+  today = day;
   queue = queue.filter((q) => (q.due <= base ? (q.fn(), false) : true)); // learn only from weather that already happened
   st.forEach((s, si) => {
-    const src: Said[] = Object.entries(F[day]).map(([id, a]) => ({ id, t: a[si].t, p: a[si].p, w: a[si].w })), o = obs[s], tz = TZ[s];
+    const src: Said[] = sane(Object.entries(F[day]).map(([id, a]) => ({ id, t: a[si].t, p: a[si].p, w: a[si].w }))), o = obs[s], tz = TZ[s];
     for (let h = 1; h < H; h++) {
       const lh = (h + tz + 24) % 24, part = daypart(lh), ld = Math.floor(h / 24), at = base + h;
       if (at >= o.t.length) break;
@@ -123,7 +108,7 @@ for (let di = 0; di < days.length; di++) {
       const sum = (p?: (number | null)[]) => { if (!p) return null; let q = 0; for (let i = 1; i <= 24; i++) { const y = p[a + i]; if (y == null) return null; q += y; } return q; };
       const ext = (r: (number | null)[] | undefined, pick: (...x: number[]) => number) => { const q = r?.slice(a, a + 24); return q && q.length === 24 && q.every((y) => y != null) ? pick(...(q as number[])) : null; };
       const said: DaySaid[] = src.map((x) => ({ id: x.id, mm: sum(x.p), hi: ext(x.t, Math.max), lo: ext(x.t, Math.min) })), votes = dayVotes(said);
-      const ob = o.t.slice(base + a, base + a + 24).filter((x): x is number => x != null), full = ob.length >= 20, truth = { wet: votes.length > 1 ? dayRain(o, base + a) : null, hi: full ? Math.max(...ob) : null, lo: full ? Math.min(...ob) : null }, mm = dayMm(o, si, base + a);
+      const ob = o.t.slice(base + a, base + a + 24).filter((x): x is number => x != null), full = ob.length >= 20, truth = { wet: votes.length > 1 ? rainedThatDay(o, base + a) : null, hi: full ? Math.max(...ob) : null, lo: full ? Math.min(...ob) : null }, mm = fellThatDay(o, era[si], base + a);
       if (scoring && truth.wet != null) {
         const r = poolRain(book, 'd', lead, s, 2, votes, dayContext(votes))!, y = truth.wet ? 1 : 0;
         put('rainDay', 'QUORUM', d, (r.p - y) ** 2); put('rainDayHit', 'QUORUM', d, r.p >= 0.5 === truth.wet ? 1 : 0);
@@ -134,8 +119,8 @@ for (let di = 0; di < days.length; di++) {
       }
       const totals = votes as { id: string; mm: number }[];
       if (mm != null && totals.length > 1 && scoring && d < 7) {
-        const w = book.votes('amt', lead, s, 2, totals.map((q) => q.id)), p = poolRain(book, 'd', lead, s, 2, totals, [])!.p, p1 = p * reaches(totals.map((q, i) => ({ mm: q.mm, w: w[i] })), 1), y = mm >= 1 ? 1 : 0;
-        const p10 = p * reaches(totals.map((q, i) => ({ mm: q.mm, w: w[i] })), 10, 0.15), y10 = mm >= 10 ? 1 : 0, b10 = Math.min(9, Math.floor(p10 * 10)); rel10[b10][0]++; rel10[b10][1] += p10; rel10[b10][2] += y10; put('rain10mm', 'QUORUM', d, (p10 - y10) ** 2); put('rain10mm', 'mean of all', d, (totals.filter((q) => q.mm >= 10).length / totals.length - y10) ** 2); for (const q of totals) put('rain10mm', q.id, d, ((q.mm >= 10 ? 1 : 0) - y10) ** 2);
+        const w = book.votes('amt', lead, s, 2, totals.map((q) => q.id)), p = poolRain(book, 'd', lead, s, 2, totals, [])!.p, p1 = atLeast(1, p, totals.map((q, i) => ({ mm: q.mm, w: w[i] })), lead), y = mm >= 1 ? 1 : 0;
+        const p10 = atLeast(10, p, totals.map((q, i) => ({ mm: q.mm, w: w[i] })), lead), y10 = mm >= 10 ? 1 : 0, b10 = Math.min(9, Math.floor(p10 * 10)); rel10[b10][0]++; rel10[b10][1] += p10; rel10[b10][2] += y10; put('rain10mm', 'QUORUM', d, (p10 - y10) ** 2); put('rain10mm', 'mean of all', d, (totals.filter((q) => q.mm >= 10).length / totals.length - y10) ** 2); for (const q of totals) put('rain10mm', q.id, d, ((q.mm >= 10 ? 1 : 0) - y10) ** 2);
         const b = Math.min(9, Math.floor(p1 * 10)); rel1[b][0]++; rel1[b][1] += p1; rel1[b][2] += y;
         if (mm >= 0.3 && p >= 0.3) { const [lo, hi] = amountRange(totals.map((q, i) => ({ mm: q.mm, w: w[i] })), 0.27, 0.87), c = cover[d < 3 ? 0 : 1]; c[0]++; c[1] += mm < lo ? 1 : 0; c[2] += mm > hi ? 1 : 0; c[3] += hi - lo; }
         put('rain1mm', 'QUORUM', d, (p1 - y) ** 2); put('rain1mm', 'mean of all', d, (totals.filter((q) => q.mm >= 1).length / totals.length - y) ** 2); for (const q of totals) put('rain1mm', q.id, d, ((q.mm >= 1 ? 1 : 0) - y) ** 2);
@@ -171,5 +156,6 @@ console.log('\n10 mm or more (said -> happened)'); rel10.forEach((r) => r[0] && 
 if (out) {
   const d = book.dump(); writeFileSync(out, JSON.stringify(d)); console.log('\nskill file', (JSON.stringify(d).length / 1024).toFixed(0) + ' kB');
   writeFileSync(out.replace('.json', '.report.json'), JSON.stringify({ from: days[WARM], to: '2026-12-16', stations: st.length, sheet, rel, rel1 }));
+  writeFileSync(out.replace('.json', '.daily.json'), JSON.stringify(daily));
 }
 

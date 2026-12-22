@@ -22,8 +22,13 @@ export const CONTEXTS = ['wet', 'storm', 'windy', 'hot', 'cold'] as const;
 export type Context = (typeof CONTEXTS)[number];
 
 const S = 64, P = 24, D = 4, V = VARS.length, L = LEADS, C = CONTEXTS.length;
-const HALF_LIFE_DAYS = 45;
-const K_PLACE = 40, K_PART = 60, K_CORR = 50, K_CTX = 60;
+/**
+ * Settings chosen by replaying 2.6 years of past weather, see collector/replay.ts. Temperature and wind: short memory, each place judged mostly on
+ * its own record. Rain: long memory and careful votes, because a wet day is rare and one lucky source proves little.
+ */
+export const TUNE = { halfLife: 25, mix: 0.8, kPlace: 12, kPart: 15, kCorr: 50, kCtx: 60, kGlobal: 30, rainLife: 90, rainMix: 0.45, rainPlace: 80, rainPart: 150, drift: 2e-6, nudge: 0.012, calm: 0.2 };
+
+const isRain = (v: Var) => v === 'rh' || v === 'rd' || v === 'amt';
 
 /** What a source is assumed to be worth before it has any record: typical error per lead bucket. */
 const PRIOR_RMSE: Record<Var, number[]> = {
@@ -51,10 +56,9 @@ export class SkillBook {
   src(id: string) { let i = this.sources.indexOf(id); if (i < 0) { if (this.sources.length >= S) return -1; i = this.sources.push(id) - 1; } return i; }
   place(id: string) { let i = this.places.indexOf(id); if (i < 0) { if (this.places.length >= P) return -1; i = this.places.push(id) - 1; } return i; }
 
-  /** Old mistakes fade: half the weight every 45 days, so a model upgrade shows up within weeks. */
+  /** Old mistakes fade: half the weight every 25 days for temperature and wind, so a model upgrade shows up within weeks, and every 90 for rain. */
   age(days: number) {
-    const f = 0.5 ** (days / HALF_LIFE_DAYS);
-    for (const a of [this.g, this.p, this.h, this.c, this.co]) for (let i = 0; i < a.length; i++) a[i] *= f;
+    for (const a of [this.g, this.p, this.h, this.c, this.co]) { const each = a.length / V; for (let v = 0; v < V; v++) { const f = 0.5 ** (days / (isRain(VARS[v]) ? TUNE.rainLife : TUNE.halfLife)); for (let i = v * each; i < (v + 1) * each; i++) a[i] *= f; } }
     this.days += days;
   }
 
@@ -95,10 +99,10 @@ export class SkillBook {
     if (v === 'rh' || v === 'rd') return 0; // rain chances are corrected through reliability instead
     const k = this.at(v, lead, place, part, id);
     if (!k) return 0;
-    const b0 = this.g[k.G + 1] / (this.g[k.G] + 30);
+    const b0 = this.g[k.G + 1] / (this.g[k.G] + TUNE.kGlobal);
     if (k.pi < 0) return b0;
-    const b1 = (this.p[k.PP + 1] + K_PLACE * b0) / (this.p[k.PP] + K_PLACE);
-    return (this.h[k.H + 1] + K_PART * b1) / (this.h[k.H] + K_PART);
+    const kPlace = v === 'amt' ? TUNE.rainPlace : TUNE.kPlace, kPart = v === 'amt' ? TUNE.rainPart : TUNE.kPart, b1 = (this.p[k.PP + 1] + kPlace * b0) / (this.p[k.PP] + kPlace);
+    return (this.h[k.H + 1] + kPart * b1) / (this.h[k.H] + kPart);
   }
 
   /** Typical size of the error that remains once the habit is removed. */
@@ -111,12 +115,12 @@ export class SkillBook {
     const m0 = (pure(this.g, k.G) + N_PRIOR * prior) / (this.g[k.G] + N_PRIOR);
     let m = m0;
     if (k.pi >= 0) {
-      const m1 = (pure(this.p, k.PP) + K_PLACE * m0) / (this.p[k.PP] + K_PLACE);
-      m = (pure(this.h, k.H) + K_PART * m1) / (this.h[k.H] + K_PART);
+      const rain = isRain(v), kPlace = rain ? TUNE.rainPlace : TUNE.kPlace, kPart = rain ? TUNE.rainPart : TUNE.kPart, m1 = (pure(this.p, k.PP) + kPlace * m0) / (this.p[k.PP] + kPlace);
+      m = (pure(this.h, k.H) + kPart * m1) / (this.h[k.H] + kPart);
     }
     for (const x of ctx) { // relative skill in this kind of weather, compared with the source's own average
       const i = ((k.vi * S + k.s) * C + CONTEXTS.indexOf(x)) * 2, n = this.c[i];
-      if (n > 1) m *= ((this.c[i + 1] / n / m0) * n + K_CTX) / (n + K_CTX);
+      if (n > 1) m *= ((this.c[i + 1] / n / m0) * n + TUNE.kCtx) / (n + TUNE.kCtx);
     }
     return Math.sqrt(m);
   }
@@ -139,7 +143,7 @@ export class SkillBook {
     if (n < 2) return prior;
     const vii = this.co[at(i, i) + 1] / this.co[at(i, i)], vjj = this.co[at(j, j) + 1] / this.co[at(j, j)];
     const r = this.co[at(i, j) + 1] / n / Math.sqrt(Math.max(1e-9, vii * vjj));
-    return Math.max(0, Math.min(0.985, (r * n + prior * K_CORR) / (n + K_CORR)));
+    return Math.max(0, Math.min(0.985, (r * n + prior * TUNE.kCorr) / (n + TUNE.kCorr)));
   }
 
   /**
@@ -161,7 +165,7 @@ export class SkillBook {
       if (!bad.length || live.length <= 2) { w = new Array(n).fill(0); live.forEach((i, k) => (w[i] = Math.max(0, x[k] / sum))); break; }
       live = live.filter((i) => !bad.includes(i));
     }
-    const mix = 0.65, tot = w.reduce((a, b) => a + b, 0) || 1;
+    const mix = isRain(v) ? TUNE.rainMix : TUNE.mix, tot = w.reduce((a, b) => a + b, 0) || 1;
     return w.map((x, i) => mix * (x / tot) + (1 - mix) * (inv[i] / si));
   }
 

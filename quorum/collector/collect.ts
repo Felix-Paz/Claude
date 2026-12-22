@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { PLACES, PRACTICE, STATIONS, type StationId } from '../src/engine/places';
 import { SkillBook, type SkillDump } from '../src/engine/skill';
 import { fuse, type Forecast, type Voice } from '../src/engine/fuse';
+import { sane } from '../src/engine/sane';
 import { newPack, stepPack, atHeight, BANDS, type Band, type Pack } from '../src/engine/snow';
 import type { Climate, LongRange } from '../src/engine/outlook';
 import { voicesFromOpenMeteo, type OmResponse } from '../src/data/sources';
@@ -89,7 +90,7 @@ if (utcHour >= 9 && !existsSync(`${stateDir}/issued/${today}.json`)) await step(
   for (const p of [...ST, ...drill]) {
     const isDrill = p.id in PRACTICE, m = isDrill ? extra?.[drill.indexOf(p)] : om[p.id]; if (!m) continue; const n = isDrill ? 97 : 241, vs = voicesAt(p.id, m as unknown as OmResponse), f = cast(p, p.id, vs);
     at[p.id] = {
-      src: vs.map((v) => ({ id: v.id, t: int(v.v.t, 10, n), p: int(v.v.p, 100, n), w: int(v.v.w, 1, n), pop: int(v.v.pop, 100, n), days: v.days && Object.fromEntries(Object.entries(v.days).slice(0, 10)) })),
+      src: sane(vs.map((v) => v.v)).map((r, i) => ({ v: vs[i], r })).map(({ v, r }) => ({ id: v.id, t: int(r.t, 10, n), p: int(r.p, 100, n), w: int(r.w, 1, n), pop: int(r.pop, 100, n), days: v.days && Object.fromEntries(Object.entries(v.days).slice(0, 10)) })),
       own: { t: int(f.hours.map((h) => h.t), 10, n)!, w: int(f.hours.map((h) => h.w), 1, n)!, days: f.days.slice(0, isDrill ? 4 : 10).map((d) => ({ p: d.p, p1: d.p1, mm: d.mm, hi: d.hi, lo: d.lo })) },
     };
   }

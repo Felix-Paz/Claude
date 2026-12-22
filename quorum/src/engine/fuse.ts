@@ -7,7 +7,8 @@
  * out of forecast fades instead of dropping off a cliff.
  */
 import { SkillBook, daypart, type Context, type Var } from './skill';
-import { amounts, ballot, poolRain, reaches, smear, type RainVote , type Tail } from './rain';
+import { amounts, atLeast, ballot, poolRain, smear, type RainVote , type Tail } from './rain';
+import { sane } from './sane';
 import { sun, sunTimes } from './sun';
 import { snowRatio, snowShare } from './snow';
 
@@ -56,6 +57,7 @@ function mend(r: (number | null)[]) {
 }
 
 export function fuse(where: Where, start: number, now: number, voices: Voice[], book: SkillBook, report: Report | null = null): Forecast {
+  const clean = sane(voices.map((v) => v.v)); voices = voices.map((v, i) => ({ ...v, v: clean[i] }));
   voices = voices.map((v) => ({ ...v, v: Object.fromEntries(Object.entries(v.v).map(([k, r]) => [k, k === 'wd' ? r : mend(r!)])) }));
   // A fresh run starts at its own hour, not at midnight. Hold the first value back over the gap.
   const lead0 = Math.min(...voices.map((v) => v.v.t?.findIndex(ok) ?? -1).filter((i) => i >= 0));
@@ -147,7 +149,7 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
     const yes = ballots.reduce((s, x) => s + x.w * x.says, 0);
     const day: Day = {
       at, date, hi: a > base ? hi.m : Math.max(...hs.map((x) => x.t)), lo: a > base ? lo.m : Math.min(...hs.map((x) => x.t)), hi0: hi.m - 1.28 * hi.sd, hi1: hi.m + 1.28 * hi.sd, lo0: lo.m - 1.28 * lo.sd, lo1: lo.m + 1.28 * lo.sd,
-      p, pLeft: left, p1: Math.min(p, p * reaches(said, 1)), p10: Math.min(p, p * reaches(rest ? rest.map((mm, i) => ({ mm, w: wa[i] })) : said, 10, 0.15)), mm: said.reduce((s, x) => s + x.mm * x.w, 0), mm0, mm1, tail, w: hs.reduce((s, x) => s + x.w, 0) / 24, g, wd: hs[gi].wd, uv: Math.max(...hs.map((x) => x.uv)), c: (() => { const d = hs.filter((x) => x.alt > 0); return d.length ? d.reduce((s, x) => s + x.c, 0) / d.length : 50; })(),
+      p, pLeft: left, p1: atLeast(1, p, said, lead), p10: atLeast(10, p, rest ? rest.map((mm, i) => ({ mm, w: wa[i] })) : said, lead), mm: said.reduce((s, x) => s + x.mm * x.w, 0), mm0, mm1, tail, w: hs.reduce((s, x) => s + x.w, 0) / 24, g, wd: hs[gi].wd, uv: Math.max(...hs.map((x) => x.uv)), c: (() => { const d = hs.filter((x) => x.alt > 0); return d.length ? d.reduce((s, x) => s + x.c, 0) / d.length : 50; })(),
       snow, storm, sky: 'clear', rise: st.rise && st.rise / 1000, set: st.set && st.set / 1000, windows: [], ballots, agree: Math.abs(yes - 0.5) * 2, hours: [a, a + 24],
     };
     // A spell that is under way is described by what is left of it.
