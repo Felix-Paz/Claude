@@ -32,7 +32,7 @@ export function HoursLeft({ f }: { f: Forecast }) {
           <svg width={W} height={104} aria-hidden style={{ top: '26px' }}><path class="draw" pathLength={1} d={line} /><circle cx={X(at)} cy={Y(h.t)} r={5.5} /></svg>
           {slots.map((i, k) => <span key={hs[i].at} class="deg" style={{ transform: `translate(${hold(X(i), 18) - 26}px, ${Y(hs[i].t) - 1}px)`, '--i': k }}>{deg(hs[i].t)}</span>)}
           <div class="drops">{hs.map((x, i) => <i key={x.at} class={`d${depth(x.mm, x.p)}`} style={{ height: `${x.p < 0.04 ? 0 : Math.max(5, x.p * 100)}%`, '--i': i }} />)}{hs[top].p >= 0.12 && <em style={{ left: `${hold(X(top), 18)}px`, bottom: `calc(${hs[top].p * 100}% + 4px)` }}>{pct(hs[top].p)}%</em>}</div>
-          <div class="skies">{slots.map((i, k) => <span key={hs[i].at} style={{ transform: `translateX(${hold(X(i), 15) - 15}px)`, '--i': k }}><SkyIcon sky={hs[i].sky} night={hs[i].alt < -1} size={30} /></span>)}</div></>}
+          <div class="skies">{slots.map((i, k) => <span key={hs[i].at} style={{ transform: `translateX(${hold(X(i), 15) - 15}px)`, '--i': k }}><SkyIcon sky={hs[i].sky} night={hs[i].alt < -1} maybe={i > 0 && hs[i].p >= 0.275} size={30} /></span>)}</div></>}
       </div>
     </div>
   );
