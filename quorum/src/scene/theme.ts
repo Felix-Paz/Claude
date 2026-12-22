@@ -36,6 +36,7 @@ const LIGHT = {
   overcast: { sky: ['#8f9c9c', '#b9bfb6', '#e4dcc6'], num: '#22323a', disc: '#f3ead4', cloud: ['#eae6da', '#c0c4bf', '#7f8d92'], hi: ['#dcd6c4', 0.22], lo: ['#45525e', 0.26], dim: 0.03, ground: ['#26323a', 0.35], rain: '#f7f3e6', accent: '#ff6a42' },
   rain: { sky: ['#35505f', '#66838c', '#bcc4b4'], num: '#f8efda', disc: '#dfe2d6', cloud: ['#b8c3c1', '#7b9199', '#465e6d'], hi: ['#a9bdb8', 0.3], lo: ['#22384a', 0.38], dim: 0.08, ground: ['#17293a', 0.48], rain: '#eef4ee', accent: '#ff7446' },
   storm: { sky: ['#083533', '#1c6b57', '#dcc64c'], num: '#fbf3da', disc: '#efe08a', cloud: ['#6f9a72', '#2c6455', '#0c3537'], hi: ['#c9c45a', 0.32], lo: ['#06292c', 0.52], dim: 0.12, ground: ['#06211f', 0.68], rain: '#f3f0cf', accent: '#ffd43f' },
+  nightstorm: { sky: ['#0d0c28', '#2f2466', '#8a63a4'], num: '#fbefd2', disc: '#e9dff5', cloud: ['#8478b4', '#4a417f', '#211b47'], hi: ['#9384cf', 0.46], lo: ['#0e0930', 0.62], dim: 0.2, ground: ['#160d36', 0.68], rain: '#ddd6f5', accent: '#ffd743' },
   snow: { sky: ['#8aa2ca', '#c0cfe6', '#f6ebee'], num: '#22326e', disc: '#fff8ea', cloud: ['#ffffff', '#dbe3f2', '#a3b2d6'], hi: ['#f2ecf4', 0.3], lo: ['#4a5a9c', 0.32], dim: 0, ground: ['#23306a', 0.62], rain: '#ffffff', accent: '#ff6a4a' },
   fog: { sky: ['#aeb8b4', '#cbd0c6', '#e6e2d3'], num: '#34474b', disc: '#f6f0e0', cloud: ['#eeebe0', '#d3d5cc', '#aab3b0'], hi: ['#dcdbd0', 0.45], lo: ['#7f8e90', 0.5], dim: 0, ground: ['#2b3b41', 0.5], rain: '#ffffff', accent: '#ff7a4c' },
 } satisfies Record<string, Light>;
@@ -50,7 +51,7 @@ export interface Theme {
 }
 
 export function lightFor(sky: Sky, alt: number, rising: boolean, feels: number): LightId {
-  if (sky === 'storm') return 'storm';
+  if (sky === 'storm') return alt < -5 ? 'nightstorm' : 'storm';
   if (alt < -5) return sky === 'clear' || sky === 'few' ? 'night' : sky === 'snow' ? 'night' : 'nightcloud';
   if (sky === 'snow' || sky === 'sleet') return 'snow';
   if (sky === 'rain' || sky === 'heavy' || sky === 'drizzle') return 'rain';
@@ -67,13 +68,13 @@ export function themeOf(scene: SceneId, id: LightId): Theme {
   const push = (c: string, by: [string, number]): RGB => { let x = mix(hex(c), hex(by[0]), by[1]); if (L.dim) { const l = lab(x); x = unlab([l[0] * (1 - L.dim), l[1], l[2]]); } return x; };
   const ramps = Object.fromEntries((Object.keys(K).filter((k) => k !== 'ground') as (keyof Inks)[]).map((k) => { const r = K[k] as [string, string, string]; return [k, [push(r[0], L.hi), push(r[1], [L.hi[0], (L.hi[1] + L.lo[1]) / 2.6]), push(r[2], L.lo)]]; })) as unknown as Record<Role, Ramp>;
   ramps.cloud = L.cloud.map(hex) as Ramp;
-  ramps.snow = (id === 'night' || id === 'nightcloud' ? ['#cfe0f5', '#7d9fd0', '#3a5596'] : id === 'dusk' ? ['#ffe0c8', '#f09aa0', '#8a5aa0'] : id === 'gold' || id === 'dawn' ? ['#fff4dc', '#f3c3b4', '#8f8fce'] : id === 'storm' ? ['#e9efcf', '#9fc0a0', '#4b7f78'] : ['#ffffff', '#d3e0f5', '#8fa3d6']).map(hex) as Ramp;
+  ramps.snow = (id.startsWith('night') ? ['#cfe0f5', '#7d9fd0', '#3a5596'] : id === 'dusk' ? ['#ffe0c8', '#f09aa0', '#8a5aa0'] : id === 'gold' || id === 'dawn' ? ['#fff4dc', '#f3c3b4', '#8f8fce'] : id === 'storm' ? ['#e9efcf', '#9fc0a0', '#4b7f78'] : ['#ffffff', '#d3e0f5', '#8fa3d6']).map(hex) as Ramp;
   // Mixing two strong inks can cancel to mud. Give the result back some colour before using it as a page.
   const vivid = (c: RGB, least: number): RGB => { const l = lab(c), C = Math.hypot(l[1], l[2]) || 1e-6, k = Math.max(1, least / C); return unlab([l[0], l[1] * k, l[2] * k]); };
   const ground = until(vivid(mix(hex(K.ground), hex(L.ground[0]), L.ground[1]), id === 'fog' || id === 'overcast' ? 0.045 : 0.062), paper, 11), step = (d: number) => { const l = lab(ground); return unlab([l[0] + d, l[1] * 1.12, l[2] * 1.12]); };
   let wet = hex('#7cc4ff'); if (contrast(wet, ground) < 4.5) wet = until(wet, ground, 4.5);
   return {
     id, scene, sky: L.sky, num: L.num, disc: L.disc, stars: !!L.stars, ground: css(ground), raise: css(step(0.065)), deep: css(step(-0.045)), paper: css(paper), quiet: css(mix(paper, ground, 0.3)), accent: L.accent, wet: css(wet), wetSoft: css(mix(wet, ground, 0.58)), hot: '#ff8a5c',
-    ramps, rain: hex(L.rain), haze: hex(L.sky[2]), groundRGB: ground, night: id === 'night' || id === 'nightcloud' ? 1 : id === 'dusk' || id === 'storm' ? 0.8 : id === 'rain' ? 0.35 : 0,
+    ramps, rain: hex(L.rain), haze: hex(L.sky[2]), groundRGB: ground, night: id.startsWith('night') ? 1 : id === 'dusk' || id === 'storm' ? 0.8 : id === 'rain' ? 0.35 : 0,
   };
 }

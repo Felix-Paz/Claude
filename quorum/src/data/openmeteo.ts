@@ -21,6 +21,12 @@ export async function forecast(p: Spot, fetcher: typeof fetch = fetch, signal?: 
   throw new Error('No models left');
 }
 
+/** Which way storms travel here right now, in km/h east and north: three quarters of the wind between 3 and 5.5 km up. */
+export async function steering(p: Spot, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<[east: number, north: number]> {
+  const f = ['wind_speed_700hPa', 'wind_direction_700hPa', 'wind_speed_500hPa', 'wind_direction_500hPa'], r = await fetcher(`${HOST}?${q({ latitude: p.lat, longitude: p.lon, hourly: f.join(','), models: 'gfs_seamless', forecast_hours: 1, timeformat: 'unixtime' })}`, { signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const h = ((await r.json()) as OmResponse).hourly, [a, da, b, db] = f.map((k) => h[k]?.[0]); if (a == null || da == null || b == null || db == null) throw new Error('No upper winds'); const go = (s: number, d: number) => [-s * Math.sin((d * Math.PI) / 180), -s * Math.cos((d * Math.PI) / 180)], x = go(a, da), y = go(b, db); return [0.375 * (x[0] + y[0]), 0.375 * (x[1] + y[1])];
+}
+
 interface Seasonal { weekly?: Record<string, (number | null)[]>; monthly?: Record<string, (number | null)[]> }
 const day = (t: number | string) => (typeof t === 'number' ? new Date(t * 1000).toISOString().slice(0, 10) : t.slice(0, 10));
 export function tilts(b: Record<string, (number | null)[]> | undefined): Tilt[] {

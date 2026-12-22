@@ -12,6 +12,7 @@ import { amounts, atLeast, ballot, poolRain, smear, type RainVote , type Tail } 
 import { sane } from './sane';
 import { sun, sunTimes } from './sun';
 import { snowRatio, snowShare } from './snow';
+import { anyThunder, nearby, thunderShare, withLightning, type Lightning, type Nearby } from './storms';
 
 export type Field = 't' | 'rh' | 'p' | 'pop' | 'w' | 'g' | 'wd' | 'c' | 'uv' | 'vis' | 'fz' | 'cape' | 'ridge';
 export type Kind = 'physics' | 'ai' | 'ensemble' | 'blend' | 'local';
@@ -19,6 +20,9 @@ type Row = (number | null)[];
 /** One source. Hourly rows share the forecast's clock; `days` is for sources that only speak in days or in member counts. */
 export interface Voice { id: string; name: string; kind: Kind; made?: number; v: Partial<Record<Field, Row>>; days?: Record<string, { hi?: number; lo?: number; mm?: number; pop?: number }> }
 export interface Report { at: number; t: number | null; w: number | null; g?: number | null; wet: boolean | null; storm?: boolean; elev: number; name: string }
+/** What is happening this minute: lightning seen from space, and whether someone standing there says it is raining. */
+export interface Live { flashes?: Lightning | null; told?: Told | null }
+export interface Told { at: number; wet: boolean }
 export interface Where { id: string; station?: string; lat: number; lon: number; elev: number; utc: number }
 
 export type Sky = 'clear' | 'few' | 'cloudy' | 'overcast' | 'fog' | 'drizzle' | 'rain' | 'heavy' | 'storm' | 'snow' | 'sleet';
@@ -27,14 +31,14 @@ export interface Hour {
   vis: number | null; fz: number | null; ridge: number | null; cape: number; p: number; mm: number; storm: number; snow: number; sky: Sky; alt: number;
 }
 export interface Ballot { id: string; name: string; kind: Kind; w: number; mm: number; says: number }
-export interface Window { from: number; to: number; p: number; mm0: number; mm1: number; tail: Tail | null; storm: number; peak: number; snow: boolean }
+export interface Window { from: number; to: number; p: number; mm0: number; mm1: number; tail: Tail | null; /** When it rains, it probably thunders. */ thunder: boolean; peak: number; snow: boolean }
 export interface Day {
   at: number; date: string; hi: number; lo: number; hi0: number; hi1: number; lo0: number; lo1: number; p: number; pLeft: number; /** Chance of a millimetre or more: rain that wets the ground. */ p1: number; /** Chance of ten or more: a soaking. */ p10: number; mm: number; mm0: number; mm1: number; tail: Tail | null;
-  w: number; g: number; wd: number; uv: number; c: number; snow: number; storm: number; sky: Sky; rise: number | null; set: number | null; windows: Window[]; ballots: Ballot[];
+  w: number; g: number; wd: number; uv: number; c: number; snow: number; /** Chance of thunder. */ storm: number; /** When it rains, it probably thunders. */ thunder: boolean; sky: Sky; rise: number | null; set: number | null; windows: Window[]; ballots: Ballot[];
   /** 0 split down the middle, 1 everyone says the same. */
   agree: number; hours: [number, number];
 }
-export interface Forecast { where: Where; now: number; made: number; start: number; hours: Hour[]; days: Day[]; voices: { id: string; name: string; kind: Kind; made?: number }[]; report: Report | null; nowIndex: number }
+export interface Forecast { where: Where; now: number; made: number; start: number; hours: Hour[]; days: Day[]; voices: { id: string; name: string; kind: Kind; made?: number }[]; report: Report | null; /** The nearest lightning right now. */ bolts: Nearby | null; nowIndex: number }
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ok = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
@@ -58,12 +62,16 @@ const uvFrom = (alt: number, c: number, elev: number) => (alt <= 0 ? 0 : 12.4 * 
  */
 export const reach = (km: number): [air: number, rain: number] => [1 / (1 + km / 9), Math.exp(-km / 60)];
 
+/** How much "it is raining now" still says about the hours after it. Measured at the airports themselves, over the same 88 days. */
+const LASTS = [0.92, 0.6, 0.35, 0.2, 0];
+const nudge = (p: number, wet: boolean, q: number) => (wet ? Math.max(p, p + (1 - p) * q * 0.9) : p * (1 - 0.55 * q));
+
 /** Bridges holes of up to six hours, so one missing hour never ends the forecast. */
 function mend(r: (number | null)[]) {
   let last = -1, out = r; for (let i = 0; i < r.length; i++) { if (!ok(r[i])) continue; const n = i - last; if (last >= 0 && n > 1 && n <= 7) { if (out === r) out = [...r]; for (let j = 1; j < n; j++) out[last + j] = r[last]! + ((r[i]! - r[last]!) * j) / n; } last = i; } return out;
 }
 
-export function fuse(where: Where, start: number, now: number, voices: Voice[], book: SkillBook, report: Report | null = null): Forecast {
+export function fuse(where: Where, start: number, now: number, voices: Voice[], book: SkillBook, report: Report | null = null, { flashes, told }: Live = {}): Forecast {
   const clean = sane(voices.map((v) => v.v)); voices = voices.map((v, i) => ({ ...v, v: clean[i] }));
   voices = voices.map((v) => ({ ...v, v: Object.fromEntries(Object.entries(v.v).map(([k, r]) => [k, k === 'wd' ? r : mend(r!)])) }));
   // A fresh run starts at its own hour, not at midnight. Hold the first value back over the gap.
@@ -106,17 +114,22 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
     hours.push({ at, lh: Math.floor(lh(h)), t: t.m, t0: t.m - 1.28 * t.sd, t1: t.m + 1.28 * t.sd, feels: 0, rh, w: Math.max(0, w), g: Math.max(w * 1.15, g), wd, c, uv: med('uv', h) ?? uvFrom(alt, c, where.elev), vis: med('vis', h), fz: med('fz', h), ridge: med('ridge', h), cape, p: pr?.p ?? 0, mm, storm: 0, snow: 0, sky: 'clear', alt });
   }
   // What the airport reads right now corrects the next hours: fully on its own ground, less and less with time and with distance.
-  if (report && hours[base] && now - report.at < 5400) {
+  const st = STATIONS[where.station as StationId], km = st ? Math.hypot(st.lat - where.lat, (st.lon - where.lon) * Math.cos((where.lat * Math.PI) / 180)) * 111 : 0, heard = !!report && now - report.at < 5400, said = told && now - told.at < 4 * 3600 && now >= told.at - 60 && !(heard && report!.at - told.at > 3600) ? told : null; // someone on the spot beats an airport, until the airport knows an hour more
+  if (report && hours[base] && heard) {
     const e = (report.elev - where.elev) * 0.0065, dt = ok(report.t) ? clamp(report.t + e - hours[base].t, -6, 6) : 0, dw = ok(report.w) ? clamp(report.w - hours[base].w, -20, 20) : 0;
-    const st = STATIONS[where.station as StationId], km = st ? Math.hypot(st.lat - where.lat, (st.lon - where.lon) * Math.cos((where.lat * Math.PI) / 180)) * 111 : 0, [near, rain] = reach(km);
+    const [near, rain] = reach(km);
     for (let k = 0; k < 14 && hours[base + k]; k++) {
       const ft = near * Math.exp(-k / 5.1), fw = 0.9 * near * Math.exp(-k / 5), x = hours[base + k]; x.t += dt * ft; x.t0 += dt * ft; x.t1 += dt * ft; x.w = Math.max(0, x.w + dw * fw); x.g = Math.max(x.g + dw * fw, x.w * 1.15);
-      if (report.wet != null && k < 4) { const q = [0.92, 0.6, 0.35, 0.2][k] * rain; x.p = report.wet ? Math.max(x.p, x.p + (1 - x.p) * q * 0.9) : x.p * (1 - 0.55 * q); if (report.wet && k === 0 && km < 15) x.mm = Math.max(x.mm, 0.3); }
-      if (report.storm && k < 2 && km < 30) x.storm = 0.8;
+      if (report.wet != null && k < 4 && !said) { x.p = nudge(x.p, report.wet, LASTS[k] * rain); if (report.wet && k === 0 && km < 15) x.mm = Math.max(x.mm, 0.3); }
+      if (report.storm && k < 4) x.storm = [0.95, 0.56, 0.32, 0.21][k] * Math.exp(-km / 32); // how often thunder at an airport is still there k hours later
     }
   }
+  if (said) for (let k = 0; k < 5 && hours[base + k]; k++) {
+    const x = hours[base + k], tau = Math.max(0, (x.at - said.at) / 3600), i = Math.floor(tau); if (i >= 4) break; x.p = nudge(x.p, said.wet, LASTS[i] + (LASTS[i + 1] - LASTS[i]) * (tau - i)); if (said.wet && k === 0) x.mm = Math.max(x.mm, 0.3);
+  }
   for (const x of hours) {
-    x.feels = feelsLike(x.t, x.rh, x.w); x.storm = Math.max(x.storm, x.p * clamp((x.cape - 500) / 1300, 0, 0.9));
+    x.feels = feelsLike(x.t, x.rh, x.w); x.storm = Math.max(x.storm, x.p * thunderShare(x.cape));
+    const ahead = flashes ? (Math.max(now, x.at) - flashes.at) / 3600 : 9; if (flashes && x.at + 3600 > now && ahead < 4.5 && now - flashes.at < 3600) Object.assign(x, withLightning(x.p, x.storm, flashes, ahead, said ? 0 : heard && report!.wet != null ? 1 - reach(km)[1] : 1));
     const share = snowShare(x.t, x.rh); x.snow = share * x.mm * snowRatio(x.t) / 10; x.sky = skyOf(x, share);
   }
 
@@ -148,7 +161,7 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
     const H = Math.max(...hs.map((x) => x.t)), L = Math.min(...hs.map((x) => x.t));
     if (H - L > 0.5 && a > base) for (const x of hs) { const f = (x.t - L) / (H - L), d = (lo.m + f * (hi.m - lo.m) - x.t) * 0.85; x.t += d; x.t0 += d; x.t1 += d; x.feels += d; }
     const from = Math.max(a, base), left = from < a + 24 ? chance(from, a + 24) : 0, st = sunTimes(at * 1000, where.lat, where.lon);
-    const g = Math.max(...hs.map((x) => x.g)), gi = hs.findIndex((x) => x.g === g), storm = Math.max(...hs.map((x) => x.storm)), snow = hs.reduce((s, x) => s + x.snow, 0);
+    const g = Math.max(...hs.map((x) => x.g)), gi = hs.findIndex((x) => x.g === g), storm = anyThunder(hs.map((x) => x.storm)), snow = hs.reduce((s, x) => s + x.snow, 0);
     // For today, count only what is still to come. Rain that already fell is no longer a forecast.
     const rest = a <= base && base < a + 24 ? sums.map((x) => { const r = x.v.v.p?.slice(base + 1, a + 25); return r?.length ? r.reduce<number>((q, y) => q + (y ?? 0), 0) : x.mm ?? 0; }) : null;
     if (rest) ({ mm0, mm1, tail } = amounts(rest.map((mm, i) => ({ mm, w: wa[i] }))));
@@ -158,31 +171,38 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
     const day: Day = {
       at, date, hi: a > base ? hi.m : Math.max(...hs.map((x) => x.t)), lo: a > base ? lo.m : Math.min(...hs.map((x) => x.t)), hi0: hi.m - 1.28 * hi.sd, hi1: hi.m + 1.28 * hi.sd, lo0: lo.m - 1.28 * lo.sd, lo1: lo.m + 1.28 * lo.sd,
       p, pLeft: left, p1: atLeast(1, p, said, lead), p10: atLeast(10, p, rest ? rest.map((mm, i) => ({ mm, w: wa[i] })) : said, lead), mm: said.reduce((s, x) => s + x.mm * x.w, 0), mm0, mm1, tail, w: hs.reduce((s, x) => s + x.w, 0) / 24, g, wd: hs[gi].wd, uv: Math.max(...hs.map((x) => x.uv)), c: (() => { const d = hs.filter((x) => x.alt > 0); return d.length ? d.reduce((s, x) => s + x.c, 0) / d.length : 50; })(),
-      snow, storm, sky: 'clear', rise: st.rise && st.rise / 1000, set: st.set && st.set / 1000, windows: [], ballots, agree: Math.abs(yes - 0.5) * 2, hours: [a, a + 24],
+      snow, storm, thunder: stormy(storm, p), sky: 'clear', rise: st.rise && st.rise / 1000, set: st.set && st.set / 1000, windows: [], ballots, agree: Math.abs(yes - 0.5) * 2, hours: [a, a + 24],
     };
     // A spell that is under way is described by what is left of it.
     const ahead = (i: number, j: number) => (i < base && j > base ? base : i);
-    day.windows = windows(hours, a, a + 24, (i, j) => chance(ahead(i, j), j), (i, j) => amounts(voices.flatMap((v) => { const q = ahead(i, j), r = v.v.p?.slice(q > i ? q + 1 : Math.max(0, i - 1), j + 2); return r?.some(ok) ? [{ mm: r.reduce<number>((s, x) => s + (x ?? 0), 0), w: wa[sums.findIndex((y) => y.v.id === v.id)] ?? 0.02 }] : []; })), p);
+    day.windows = windows(hours, a, a + 24, (i, j) => chance(ahead(i, j), j), (i, j) => amounts(voices.flatMap((v) => { const q = ahead(i, j), r = v.v.p?.slice(q > i ? q + 1 : Math.max(0, i - 1), j + 2); return r?.some(ok) ? [{ mm: r.reduce<number>((s, x) => s + (x ?? 0), 0), w: wa[sums.findIndex((y) => y.v.id === v.id)] ?? 0.02 }] : []; })), p, day.thunder);
     day.sky = daySky(day, hs);
-    if (rest && base > a) { const l = hs.slice(base - a), left1 = Math.max(...l.map((x) => x.storm)); day.sky = daySky({ ...day, p: left, mm: rest.reduce((s, x, i) => s + x * wa[i], 0), storm: left1, snow: l.reduce((s, x) => s + x.snow, 0), c: l.reduce((s, x) => s + x.c, 0) / l.length }, l); }
+    if (rest && base > a) { const l = hs.slice(base - a), left1 = anyThunder(l.map((x) => x.storm)); for (const w of day.windows) if (w.to > now) w.thunder = stormy(left1, left) && share(hs.filter((x) => x.at >= Math.max(w.from, hours[base].at) && x.at < w.to)) >= 0.25; day.sky = daySky({ ...day, p: left, mm: rest.reduce((s, x, i) => s + x * wa[i], 0), storm: left1, thunder: stormy(left1, left), snow: l.reduce((s, x) => s + x.snow, 0), c: l.reduce((s, x) => s + x.c, 0) / l.length }, l); }
     days.push(day);
   }
-  return { where, now, made: Math.max(0, ...voices.map((v) => v.made ?? 0)), start, hours, days, voices: voices.map(({ id, name, kind, made }) => ({ id, name, kind, made })), report, nowIndex: Math.min(base, hours.length - 1) };
+  return { where, now, made: Math.max(0, ...voices.map((v) => v.made ?? 0)), start, hours, days, voices: voices.map(({ id, name, kind, made }) => ({ id, name, kind, made })), report, bolts: flashes && now - flashes.at < 3600 ? nearby(flashes, now) : null, nowIndex: Math.min(base, hours.length - 1) };
 }
 
+/**
+ * When rain and thunder go by the name of "storms". Of the days that earned the name six in ten had thunder, and nine in
+ * ten of the wet days with thunder earned it (88 days, six airports). The same line holds for what is left of a day.
+ */
+const stormy = (storm: number, p: number) => storm >= 0.45 * p;
+const share = (hs: Hour[]) => hs.reduce((s, x) => s + x.storm, 0) / Math.max(0.01, hs.reduce((s, x) => s + x.p, 0));
+
 /** Stretches of the day when rain is most likely, for "from about 4 pm until midnight". */
-function windows(hs: Hour[], a: number, b: number, chance: (i: number, j: number) => number, range: (i: number, j: number) => ReturnType<typeof amounts>, p: number): Window[] {
+function windows(hs: Hour[], a: number, b: number, chance: (i: number, j: number) => number, range: (i: number, j: number) => ReturnType<typeof amounts>, p: number, thunder: boolean): Window[] {
   if (p < 0.2) return [];
   const top = Math.max(...hs.slice(a, b).map((x) => x.p)), cut = Math.max(0.12, top * 0.55), out: [number, number][] = [];
   for (let i = a; i < b; i++) if (hs[i].p >= cut) { const l = out.at(-1); if (l && i - l[1] <= 2) l[1] = i + 1; else out.push([i, i + 1]); }
-  return out.map(([i, j]) => { const seg = hs.slice(i, j), { mm0, mm1, tail } = range(i, j), m = seg.reduce((q, x, k) => (x.p > seg[q].p ? k : q), 0); return { from: hs[i].at, to: hs[j - 1].at + 3600, p: chance(i, j), mm0, mm1, tail, storm: Math.max(...seg.map((x) => x.storm)), peak: seg[m].at, snow: seg.reduce((s, x) => s + x.snow, 0) > 0.5 }; })
+  return out.map(([i, j]) => { const seg = hs.slice(i, j), { mm0, mm1, tail } = range(i, j), m = seg.reduce((q, x, k) => (x.p > seg[q].p ? k : q), 0); return { from: hs[i].at, to: hs[j - 1].at + 3600, p: chance(i, j), mm0, mm1, tail, thunder: thunder && share(seg) >= 0.25, peak: seg[m].at, snow: seg.reduce((s, x) => s + x.snow, 0) > 0.5 }; })
     .filter((w) => w.p >= 0.2).sort((x, y) => y.p - x.p).slice(0, 3).sort((x, y) => x.from - y.from);
 }
 
 function skyOf(x: Hour, share: number): Sky {
   if (x.p >= 0.5 || (x.p >= 0.38 && x.mm >= 0.5)) {
     if (share > 0.7) return 'snow'; if (share > 0.3) return 'sleet';
-    if (x.storm >= 0.35) return 'storm';
+    if (x.storm >= 0.3 * x.p) return 'storm';
     return x.mm >= 4 ? 'heavy' : x.mm >= 0.4 ? 'rain' : 'drizzle';
   }
   if (x.vis != null && x.vis < 900 && x.rh > 93) return 'fog';
@@ -191,7 +211,7 @@ function skyOf(x: Hour, share: number): Sky {
 function daySky(d: Day, hs: Hour[]): Sky {
   if (d.p >= 0.5) {
     if (d.snow >= 1 && d.hi < 5) return 'snow';
-    if (d.storm >= 0.3) return 'storm';
+    if (d.thunder) return 'storm';
     return d.mm >= 15 ? 'heavy' : d.mm >= 1.2 ? 'rain' : 'drizzle';
   }
   const f = hs.filter((x) => x.sky === 'fog' && x.alt > 0).length; if (f >= 4) return 'fog';

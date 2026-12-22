@@ -1,6 +1,6 @@
 /** Turns numbers into the two or three sentences you'd want from a friend who had read all the forecasts. */
 import type { Day, Forecast, Hour, Window } from './fuse';
-import { amount, cap, compass, deg, degrees, gusts, hourOf, join, pct, rain, tr, weekday, when } from './words';
+import { amount, cap, compass, deg, degrees, far, gusts, hourOf, join, pct, rain, tr, weekday, when } from './words';
 
 /** As far as the app speaks in days. Past a week nobody beats the calendar, so it says nothing about single days there. */
 export const WEEK = 7;
@@ -22,7 +22,7 @@ export function span(w: Window, utc: number, now = 0, on = false, off = false): 
 }
 
 type Kind = 'storms' | 'heavy rain' | 'rain' | 'drizzle' | 'snow';
-const kindOf = (w: { storm: number; mm0: number; mm1: number; snow: boolean | number }): Kind => (w.snow && (w.snow === true || w.snow >= 1) ? 'snow' : w.storm >= 0.3 ? 'storms' : w.mm1 >= 25 ? 'heavy rain' : w.mm1 < 1.6 ? 'drizzle' : 'rain');
+const kindOf = (w: { thunder: boolean; mm0: number; mm1: number; snow: boolean | number }): Kind => (w.snow && (w.snow === true || w.snow >= 1) ? 'snow' : w.thunder ? 'storms' : w.mm1 >= 25 ? 'heavy rain' : w.mm1 < 1.6 ? 'drizzle' : 'rain');
 const KIND: Record<Kind, string> = { storms: 'tormentas', 'heavy rain': 'lluvia fuerte', rain: 'lluvia', drizzle: 'llovizna', snow: 'nieve' }, name = (k: Kind) => tr(k as string, KIND[k]), many = (k: Kind) => k === 'storms';
 const possible = (k: Kind, t: string) => tr(`${cap(k)} possible ${t}`, `${many(k) ? 'Posibles' : 'Posible'} ${KIND[k]} ${t}`);
 
@@ -65,7 +65,7 @@ export function spells(f: Forecast): Window[] {
   const out: Window[] = [];
   for (const w of f.days.flatMap((d) => d.windows)) {
     const l = out.at(-1);
-    if (l && w.from - l.to <= 3600) Object.assign(l, { to: w.to, p: Math.max(l.p, w.p), mm0: l.mm0 + w.mm0 * 0.5, mm1: l.mm1 + w.mm1 * 0.5, storm: Math.max(l.storm, w.storm), snow: l.snow || w.snow, tail: l.tail ?? w.tail, peak: w.p > l.p ? w.peak : l.peak });
+    if (l && w.from - l.to <= 3600) Object.assign(l, { to: w.to, p: Math.max(l.p, w.p), mm0: l.mm0 + w.mm0 * 0.5, mm1: l.mm1 + w.mm1 * 0.5, thunder: l.thunder || w.thunder, snow: l.snow || w.snow, tail: l.tail ?? w.tail, peak: w.p > l.p ? w.peak : l.peak });
     else out.push({ ...w });
   }
   return out;
@@ -91,7 +91,7 @@ export function nextLine(f: Forecast): string {
 /** The big line on the front page. Few words. */
 export function headline(f: Forecast): string {
   const h = f.hours[f.nowIndex], n = nextRain(f), u = f.where.utc, till = (t: string) => `${tr('until', 'hasta')} ${t}`;
-  if (h.p >= 0.5) { const w = spells(f).find((x) => x.from <= f.now + 3600 && x.to > f.now), k = w ? kindOf(w) : h.storm > 0.35 ? 'storms' : 'rain'; return `${cap(name(k))} ${w ? till(about(when(w.to, u))) : tr('now', 'ahora')}`; }
+  if (h.p >= 0.5) { const w = spells(f).find((x) => x.from <= f.now + 3600 && x.to > f.now), k = w ? kindOf(w) : h.sky === 'storm' ? 'storms' : 'rain'; return `${cap(name(k))} ${w ? till(about(when(w.to, u))) : tr('now', 'ahora')}`; }
   const on = h.p >= 0.25 ? spells(f).find((x) => x.from <= f.now && x.to > f.now + 1800 && x.p >= 0.5) : null;
   if (on) return `${cap(name(kindOf(on)))} ${tr('on and off', 'por momentos')} ${till(when(on.to, u))}`;
   // Rain that may still come today goes first, whatever tomorrow looks like.
@@ -168,4 +168,16 @@ export const hourWords = (h: Hour): string => (h.sky === 'clear' && h.alt > 0 ? 
 /** Which hours the front page shows: what is left of today, or the night once the day is nearly over. */
 export function hoursLeft(f: Forecast): { hs: Hour[]; night: boolean } {
   const end = f.days[0].hours[1], night = end - f.nowIndex < 4; return { hs: f.hours.slice(f.nowIndex, end + (night ? 7 : 0)), night };
+}
+
+/**
+ * The nearest lightning, in words. Of the storms that were heading for an airport from 30 to 60 km out, 78 in 100 brought thunder
+ * within three hours; of those passing to the side, 62. So a near storm is never waved off, only a far one.
+ */
+export function boltWords(f: Forecast): { title: string; line: string } | null {
+  const b = f.bolts; if (!b) return null; const dist = far(Math.max(5, Math.round(b.km / 5) * 5) * 1000), way = compass(b.from);
+  if (b.km < 12) return { title: tr('Lightning right here', 'Rayos acá mismo'), line: tr('Close enough to strike. Stay inside until it has passed.', 'Tan cerca que pueden caer acá. Mejor adentro hasta que pase.') };
+  const title = tr(`Lightning ${dist} to the ${way}`, `Rayos a ${dist} al ${way}`); if (b.soon == null) return { title, line: b.km < 30 ? tr('Close enough to bring rain and thunder here.', 'Tan cerca que puede traer lluvia y truenos.') : tr('It may pass to the side, or may still reach here.', 'Puede pasar de costado, o todavía llegar.') };
+  const t = b.soon <= 0.5 ? tr('within half an hour', 'en menos de media hora') : b.soon <= 1 ? tr('in about an hour', 'en más o menos una hora') : b.soon <= 2 ? tr('in one to two hours', 'en una o dos horas') : tr('in two to three hours', 'en dos o tres horas');
+  return { title, line: tr(`Heading this way. It could be here ${t}.`, `Viene para acá. Podría llegar ${t}.`) };
 }

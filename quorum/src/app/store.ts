@@ -1,13 +1,16 @@
-import { batch, computed, effect, signal } from '@preact/signals';
-import { FIRST_SEVEN, PLACES, STATIONS, withNew, type Place } from '../engine/places';
-import { fuse, type Forecast, type Report, type Voice } from '../engine/fuse';
+import { batch, computed, effect, signal, untracked } from '@preact/signals';
+import { FIRST_SEVEN, PLACES, STATIONS, withNew, type Place, type StationId } from '../engine/places';
+import { fuse, type Forecast, type Report, type Told, type Voice } from '../engine/fuse';
 import { SkillBook, type SkillDump } from '../engine/skill';
 import { METRIC, tr, usePrefs, type Prefs } from '../engine/words';
 import { daysAhead, stretches } from '../engine/outlook';
 import { mountain, season, seasonNear, type Band, type Mountain, type Pack, type Season } from '../engine/snow';
 import type { Climate, LongRange } from '../engine/outlook';
 import { voicesFromOpenMeteo, type OmResponse } from '../data/sources';
-import { forecast as askOpenMeteo, longRange, normalsFor } from '../data/openmeteo';
+import { forecast as askOpenMeteo, longRange, normalsFor, steering } from '../data/openmeteo';
+import { lightning, type Flashes } from '../data/lightning';
+import { hear } from '../data/metar';
+import type { Lightning } from '../engine/storms';
 
 export type Tab = 'now' | 'rain' | 'days' | 'ahead' | 'snow';
 export type Sheet = null | 'places' | 'settings' | 'about';
@@ -50,16 +53,31 @@ export const score = signal<Score | null>(null);
 export const pack = signal<{ at: number; packs: Record<Band, Pack>; fell: Record<Band, number>; june?: Record<Band, number> } | null>(null);
 export const far = signal<Record<string, LongRange>>({});
 
+/* ---------- This minute ---------- */
+/** Read by the phone itself, so none of it depends on how lately the collector ran. */
+export const heard = signal<Partial<Record<StationId, Report>>>({}), flashes = signal<Flashes | null>(null), winds = signal<Record<string, { at: number; v: [number, number] }>>({});
+/** What someone standing there says. It stays on this phone. */
+export const told = signal<Record<string, Told>>(get('told', {})); effect(() => keep('told', told.value));
+export const tell = (id: string, wet: boolean | null) => { const { [id]: _, ...rest } = told.value; told.value = wet == null ? rest : { ...rest, [id]: { at: clockNow(), wet } }; };
+/** The satellite sees the Americas between these latitudes. Elsewhere, no lightning means nobody looked. */
+const inView = (p: Place) => Math.abs(p.lat) <= 52 && p.lon > -130 && p.lon < -25;
+/** Lightning around a place, in km. Null until the satellite has been asked. */
+function around(p: Place): Lightning | null {
+  const l = flashes.value; if (!l || !inView(p)) return null; const cos = Math.cos((p.lat * Math.PI) / 180);
+  return { at: l.at, each: 15 / l.files, move: winds.value[p.id]?.v ?? [0, 0], flashes: l.spots.map(([a, o]) => [(o - p.lon) * 111 * cos, (a - p.lat) * 111] as [number, number]).filter(([e, n]) => Math.hypot(e, n) < 500) };
+}
+
 const hourNow = computed(() => Math.floor(now.value / 900) * 900);
 const cache = new Map<string, { key: string; f: Forecast }>();
 export function forecastFor(p: Place): Forecast | null {
   const n = raw.value[p.id], b = book.value; if (!n || !b) return null;
-  const key = `${n.at}|${n.om.hourly.time.length}|${n.voices.length}|${hourNow.value}|${b === book.value}`, hit = cache.get(p.id); if (hit?.key === key) return hit.f;
+  const key = `${n.at}|${n.om.hourly.time.length}|${n.voices.length}|${hourNow.value}|${b === book.value}|${flashes.value?.at}|${winds.value[p.id]?.at}|${told.value[p.id]?.at}|${heard.value[p.station]?.at}`, hit = cache.get(p.id); if (hit?.key === key) return hit.f;
   const t = n.om.hourly.time as number[], u = n.om.utc_offset_seconds, midnight = Math.floor((hourNow.value + u) / 86400) * 86400 - u, cut = Math.max(0, Math.round((midnight - t[0]) / 3600));
   if (cut > t.length - 48) return null;
   const voices = [...voicesFromOpenMeteo(n.om), ...n.voices].map((v) => ({ ...v, v: Object.fromEntries(Object.entries(v.v).map(([k, r]) => [k, r!.slice(cut)])) }));
-  const f = fuse({ id: p.id, station: p.station, lat: p.lat, lon: p.lon, elev: p.elev, utc: u }, t[cut], hourNow.value, voices, b, n.report); cache.set(p.id, { key, f }); return f;
+  const f = fuse({ id: p.id, station: p.station, lat: p.lat, lon: p.lon, elev: p.elev, utc: u }, t[cut], hourNow.value, voices, b, latest(n.report, heard.value[p.station]), { flashes: around(p), told: told.value[p.id] }); cache.set(p.id, { key, f }); return f;
 }
+const latest = (a: Report | null, b?: Report) => (b && b.at > (a?.at ?? 0) ? b : a);
 export const forecast = computed(() => forecastFor(place.value));
 export const skiPlace = computed(() => (place.value.ski ? place.value : places.value.find((p) => p.ski) ?? PLACES.find((p) => p.ski)!));
 export const slopes = computed<Mountain | null>(() => { const f = forecastFor(skiPlace.value), k = pack.value; return f && skiPlace.value.ski ? mountain(f, skiPlace.value.ski, k?.packs ?? ({ base: blank(), mid: blank(), top: blank() } as Record<Band, Pack>)) : null; });
@@ -110,6 +128,17 @@ export function load(p: Place, force = false, lazy = false): Promise<void> {
   })().finally(() => inflight.delete(key));
   inflight.set(key, job); if (p.id === placeId.value && !lazy) { busy.value = true; void job.finally(() => (busy.value = false)); } return job;
 }
+/** The airport's latest word and the lightning around, asked for only while someone is looking at the place. Without them the forecast simply stands. */
+const asked = new Map<string, number>(), due = (k: string, every: number) => { const t = clockNow(); if (t - (asked.get(k) ?? 0) < every) return false; asked.set(k, t); return true; };
+export async function look(p: Place) {
+  if (pin || navigator.onLine === false) return; const s = p.station, r = latest(raw.value[p.id]?.report ?? null, heard.value[s]), jobs: Promise<unknown>[] = [];
+  if (s && clockNow() - (r?.at ?? 0) > 2100 && due(s, 540)) jobs.push(hear(s, clockNow()).then((x) => { if (x) heard.value = { ...heard.value, [s]: x }; }));
+  if (inView(p) && !(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) jobs.push((async () => {
+    const l = due('lightning', 540) ? await lightning(clockNow()) : flashes.value, near = l && l.spots.some(([a, o]) => Math.hypot(a - p.lat, (o - p.lon) * Math.cos((p.lat * Math.PI) / 180)) * 111 < 300);
+    if (near && clockNow() - (winds.value[p.id]?.at ?? 0) > 2 * HOUR) { const v = await steering(p).catch(() => null); if (v) batch(() => { winds.value = { ...winds.value, [p.id]: { at: clockNow(), v } }; if (l) flashes.value = l; }); } if (l) flashes.value = l;
+  })());
+  await Promise.allSettled(jobs);
+}
 const gap = (from: OmResponse, to: OmResponse) => Math.round((((to.hourly.time as number[])[0] ?? 0) - ((from.hourly.time as number[])[0] ?? 0)) / 3600);
 const slide = (r: (number | null)[], d: number) => (d > 0 ? r.slice(d) : d < 0 ? [...Array<null>(-d).fill(null), ...r] : r);
 /** A model the live answer left out may still be in what the collector saved. */
@@ -130,11 +159,11 @@ export async function loadNormals(p: Place) {
 export async function boot() {
   const [s, c, k, sc] = await Promise.all([json<SkillDump>('skill.json'), json<Climate>('climate.json'), json<NonNullable<typeof pack.value>>('pack.json'), json<Score>('score.json')]);
   batch(() => { book.value = s ? SkillBook.load(s) : new SkillBook(); climate.value = c; pack.value = k; score.value = sc; });
-  effect(() => { const p = place.value; void load(p); });
+  effect(() => { const p = place.value; void load(p); untracked(() => void look(p)); });
   effect(() => { if (tab.value === 'ahead') { void loadFar(place.value); void loadNormals(place.value); } if (tab.value === 'snow') void loadFar(place.value); });
   effect(() => { if (sheet.value !== 'places') return; const l = places.value, t = setTimeout(() => l.forEach((p) => void load(p)), 560); return () => clearTimeout(t); }); // once the menu has stopped moving
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { now.value = clockNow(); void load(place.value); } });
-  setInterval(() => { if (!document.hidden) void load(place.value); }, 10 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { now.value = clockNow(); void load(place.value); void look(place.value); } });
+  setInterval(() => { if (!document.hidden) { void load(place.value); void look(place.value); } }, 10 * 60e3);
 }
 
 export function makeFirst(id: string) { const p = places.value.find((x) => x.id === id); if (p) places.value = [p, ...places.value.filter((x) => x !== p)]; }

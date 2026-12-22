@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
-import { WEEK, airLeft, dayBrief, dayWords, headline, hoursLeft, nextLine, rainAnswer, verdictTitle, verdictWord } from '../engine/brief';
+import { WEEK, airLeft, dayBrief, dayWords, boltWords, headline, hoursLeft, nextLine, rainAnswer, verdictTitle, verdictWord } from '../engine/brief';
 import type { Day, Forecast, Hour } from '../engine/fuse';
 import { sun } from '../engine/sun';
 import { amount, cap, clock, compass, dateWord, deg, far as sight, gusts, pct, rain, tr, weekday, when, wind, windNum, windUnit } from '../engine/words';
-import { dayPick, forecast, peek, placeId, problem, tab } from './store';
+import { dayPick, forecast, now, peek, place, placeId, problem, tab, tell, told } from './store';
+import { SCOPE } from '../engine/storms';
 import { cls, dayName, heat, shownDay } from './shared';
 import { DayCurve, DepthKey, Gauge, HoursLeft, RainHours } from './charts';
 import { Fold, Panel } from './panel';
@@ -16,11 +17,35 @@ export function Now() {
   return (
     <>
       <div class="lead"><h1>{headline(f)}</h1><p>{airLeft(f)}</p></div>
+      <Bolts f={f} />
       <Glass f={f} />
+      <Ask f={f} />
       <Panel class="day" title={night ? tr('Tonight', 'Esta noche') : tr('The rest of today', 'Lo que queda de hoy')} side={peek.value == null ? <span class="side">{deg(today.lo)} {tr('to', 'a')} {deg(today.hi)}</span> : <button type="button" class="pill mini-pill" onClick={() => (peek.value = null)}>{tr('Now', 'Ahora')}</button>}><HoursLeft f={f} /></Panel>
       <Stamps f={f} h={h} d={d} />
       <SunPath f={f} d={today} at={h.at} />
     </>
+  );
+}
+/** Lightning nearby, on a round map with the place in the middle: the marks are where the satellite saw flashes in the last twenty minutes, larger where there were more. */
+function Bolts({ f }: { f: Forecast }) {
+  const w = boltWords(f), b = f.bolts; if (!w || !b) return null; const R = 46, k = (d: number) => (Math.sqrt(Math.min(1, d / SCOPE)) * (R - 5)), marks = new Map<string, [x: number, y: number, n: number]>(); // near things get more room
+  for (const [e, n] of b.spots) { const d = Math.hypot(e, n) || 1, x = (e / d) * k(d), y = (-n / d) * k(d), c = `${Math.round(x / 7)} ${Math.round(y / 7)}`, m = marks.get(c); if (m) { m[0] += (x - m[0]) / ++m[2]; m[1] += (y - m[1]) / m[2]; } else marks.set(c, [x, y, 1]); }
+  return (
+    <Panel class="bolts"><div><h2>{w.title}</h2><p>{w.line}</p></div>
+      <svg viewBox="-48 -48 96 96" width={96} height={96} aria-hidden><circle r={R} fill="var(--ground)" />{[25, 80].map((d) => <circle key={d} r={k(d)} class="ring" />)}
+        {[...marks.values()].map(([x, y, n], i) => <path key={i} class="fl" style={{ '--i': (i * 7) % 11 }} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${Math.min(1.5, 0.85 + 0.18 * Math.log2(n)).toFixed(2)})`} d="M.9-4.4-2.6.7H-.2L-.9 4.4 2.6-.7H.2Z" />)}
+        <circle r={4.2} class="here" /></svg>
+    </Panel>
+  );
+}
+/** One tap from someone who can see the sky beats every model for the next few hours. Asked only when rain is about. */
+function Ask({ f }: { f: Forecast }) {
+  const id = place.value.id, h = f.hours[f.nowIndex], t = told.value[id], fresh = t && now.value - t.at < 2 * 3600, about = Math.max(...f.hours.slice(f.nowIndex, f.nowIndex + 3).map((x) => x.p)) >= 0.25 || h.p >= 0.12; if (!fresh && !about) return null;
+  const snow = /snow|sleet/.test(h.sky), at = t ? clock(t.at, f.where.utc) : '', since = `${/^0?1:/.test(at) ? 'a la' : 'a las'} ${at}`, here = place.value.name;
+  return (
+    <Panel class="ask"><h2 aria-live="polite">{!fresh ? (snow ? tr(`Is it snowing in ${here}?`, `¿Está nevando en ${here}?`) : tr(`Is it raining in ${here}?`, `¿Está lloviendo en ${here}?`)) : t.wet ? tr(`You said it was raining at ${at}`, `Dijiste que llovía ${since}`) : tr(`You said it was dry at ${at}`, `Dijiste que no llovía ${since}`)}</h2>
+      <div>{!fresh ? <><button type="button" class="pill" onClick={() => tell(id, true)}>{tr('Yes', 'Sí')}</button><button type="button" class="pill" onClick={() => tell(id, false)}>No</button></> : <button type="button" class="pill" onClick={() => tell(id, !t.wet)}>{t.wet ? tr('It stopped', 'Ya paró') : tr('It started', 'Empezó')}</button>}</div>
+    </Panel>
   );
 }
 /** The answer to the first question of the day. The box is a glass, filled up to the chance of rain. */

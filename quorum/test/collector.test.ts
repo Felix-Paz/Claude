@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SERVICES, Refused, Sheet, ready } from '../collector/feeds';
 import { answer, budget, newLedger, plan, refuse, spend, type Feed } from '../collector/quota';
-import { extremes, fallen, isWet, lastReport, note, wetHours, type Log } from '../collector/observe';
+import { extremes, fallen, lastReport, note, wetHours, type Log } from '../collector/observe';
+import { isWet } from '../src/data/metar';
 import { ensembles, family, gather } from '../collector/ensembles';
 import { judge, type Issue, type Sheet as Marks } from '../collector/judge';
 import { SkillBook } from '../src/engine/skill';

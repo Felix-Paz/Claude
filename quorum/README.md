@@ -56,6 +56,6 @@ To add a built-in place, put it in `src/engine/places.ts`, then add its normals 
 
 ## Credits
 
-Model data by [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. SMN WRF by Servicio Meteorológico Nacional, CC BY 2.5 AR. Yr by MET Norway, CC BY 4.0. Airport reports from NOAA. ERA5 from the Copernicus Climate Change Service. Truculenta and Archivo by Omnibus-Type, SIL Open Font License.
+Model data by [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. SMN WRF by Servicio Meteorológico Nacional, CC BY 2.5 AR. Yr by MET Norway, CC BY 4.0. Airport reports from NOAA and MET Norway (CC BY 4.0). Lightning from NOAA's GOES-19. ERA5 from the Copernicus Climate Change Service. Truculenta and Archivo by Omnibus-Type, SIL Open Font License.
 
 For warnings that matter, check the national weather service.
