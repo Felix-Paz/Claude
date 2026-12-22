@@ -15,7 +15,7 @@ It runs on GitHub alone and costs nothing.
 3. Open Actions, choose **Quorum**, and press **Run workflow**. It takes about four minutes.
 4. Open `https://<owner>.github.io/<repository>/` on the phone and choose Add to Home Screen.
 
-From then on it refreshes itself every hour.
+From then on it refreshes itself about every hour. GitHub starts free scheduled runs late, or drops them, when it is busy, so the workflow offers one every ten minutes and skips it if the last update is under 50 minutes old. Those skipped runs in the Actions list are normal.
 
 ## Add more sources (optional)
 
@@ -32,7 +32,7 @@ It works from day one without any key. Each key below adds one more voice. All s
 
 A new source starts with a small vote and earns more, usually within two or three weeks.
 
-This repository is public, so the hourly data files are too, including the numbers those services return. That is fine for the open sources. For the six above, read their terms first, or make the repository private (GitHub Pages then needs a paid plan).
+This repository is public, so the hourly data files are too, including the numbers those services return. That is fine for the open sources. For the six above, read their terms first, or make the repository private. That is no longer free: GitHub Pages then needs a paid plan, and this schedule uses more run minutes than private repositories get for free.
 
 ## Work on it
 

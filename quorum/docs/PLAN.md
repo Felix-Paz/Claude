@@ -17,7 +17,7 @@ No single forecast answers that well everywhere. The German model is best at hou
 ```
 
 - `src/engine` holds the maths. It is plain TypeScript with no dependencies, and the collector and the phone run the same code.
-- `collector` asks, checks and learns. Its memory lives on the branch `quorum-data` as one commit that is replaced every hour, so the repository does not grow.
+- `collector` asks, checks and learns. Its memory lives on the branch `quorum-data` as one commit that is replaced on every update, so the repository does not grow. GitHub drops many scheduled runs (one of the first ten arrived), so a run is offered every ten minutes and a small first job lets through about one an hour. Each update also fetches the airport reports it missed.
 - `src/app` and `src/scene` are the app. If the collector stops, the phone still gets fresh models from Open-Meteo and applies the last weights it has.
 
 ## Sources
