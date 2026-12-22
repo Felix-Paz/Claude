@@ -48,7 +48,7 @@ npx tsx collector/collect.ts .cache/state public/data
 npm run dev
 ```
 
-The second command fetches real weather for the app to show. `npm test` runs the checks.
+The second command fetches real weather for the app to show. `npm test` runs the checks. What the app already knows about each source comes from replaying 2.6 years of past forecasts, see Learning in `docs/PLAN.md`.
 
 `docs/PLAN.md` explains the maths, the sources, the quotas and the design.
 
