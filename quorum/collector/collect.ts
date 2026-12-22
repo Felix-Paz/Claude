@@ -112,18 +112,20 @@ save('skill', book.dump()); publish('skill', book.dump());
 
 /* ---------- 6. Months ahead, and the snow on the ground ---------- */
 let far = state<Record<string, LongRange>>('far', {});
-if (due('far', 20)) await step('Long range', async () => { far = await farAhead(PLACES); save('far', far); did('far'); });
+if (due('far', 20) || PLACES.some((p) => !far[p.id])) await step('Long range', async () => { far = await farAhead(PLACES); save('far', far); did('far'); });
 if (Object.keys(far).length) publish('far', far);
-const climate = state<Climate | null>('climate', null) ?? load<Climate>(`${here}public/data/climate.json`, null!);
+// Normals come with the code, so a new place has them at once. Only the Pacific's latest months are remembered between runs.
+const climate = load<Climate>(`${here}public/data/climate.json`, null!), months = state<Climate | null>('climate', null)?.nino; if (months && months.at(-1)![0] > climate.nino.at(-1)![0]) climate.nino = months;
 if (due('pacific', 20)) await step('Pacific', async () => { const n = await pacific(); if (n && n[0] > climate.nino.at(-1)![0]) { climate.nino.push(n); climate.nino.splice(0, climate.nino.length - 14); } did('pacific'); });
 save('climate', climate); publish('climate', climate);
 
-type Snowfile = { at: number; packs: Record<Band, Pack>; fell: Record<Band, number> };
+type Snowfile = { at: number; packs: Record<Band, Pack>; fell: Record<Band, number>; /** what had already fallen on 1 June, when the winter count starts */ june?: Record<Band, number> };
 const snow = state<Snowfile | null>('pack', null) ?? load<Snowfile>(`${here}public/data/pack.json`, null!);
 await step('Snow on the ground', async () => {
   const p = PLACES.find((x) => x.ski)!, f = casts[p.id], from = Math.floor(snow.at / 3600), first = Math.floor(f.start / 3600), old = from < first ? await recent(p, from, first) : new Map<number, { t: number; mm: number; w: number }>(); let blank = 0;
   for (let h = from; h < hourNow; h++) {
-    if (new Date(h * H).toISOString().slice(5, 13) === '04-01T03') { snow.fell = { base: 0, mid: 0, top: 0 }; snow.packs = { base: newPack(), mid: newPack(), top: newPack() }; } // a new season
+    if (new Date(h * H).toISOString().slice(5, 13) === '04-01T03') { snow.fell = { base: 0, mid: 0, top: 0 }; delete snow.june; snow.packs = { base: newPack(), mid: newPack(), top: newPack() }; } // a new season
+    if (new Date(h * H).toISOString().slice(5, 13) === '06-01T03') snow.june = { ...snow.fell };
     const x = h >= first ? f.hours[h - first] : null, y = x ? null : old.get(h); if (!x && !y) { blank++; continue; }
     for (const b of BANDS) { const t = x ? atHeight(x.t, p.elev, p.ski![b], x.fz) : y!.t - (6.2 * (p.ski![b] - p.elev)) / 1000, s = stepPack(snow.packs[b], t, x?.rh ?? 85, x?.mm ?? y!.mm, x ? (b === 'base' ? x.w : Math.max(x.ridge ?? 0, x.w * 1.6 + 8)) : y!.w); snow.packs[b] = s.pack; snow.fell[b] += s.cm; }
   }

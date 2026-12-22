@@ -90,24 +90,24 @@ export function mountain(f: Forecast, ski: Record<Band, number>, start: Record<B
 }
 
 /* ---------- The season ---------- */
-export interface Winter { y: number; nino: number; summer: number; sam: number; t: number; hold: number; at: Record<Band, { cm: number; powder: number; deep: number; first: string; last: string; peak: number; curve: number[] }> }
-export interface Season { year: number; normal: number; expect: number; lo: number; hi: number; below: number; near: number; above: number; like: Winter[]; summer: number; curve: { normal: number[]; low: number[]; high: number[]; like: number[] }; best: [number, number]; opens: string; powder: number; hold: number }
+export interface Winter { y: number; nino: number; summer: number; sam: number; t: number; hold: number; at: Record<Band, { cm: number; powder: number; deep: number; first: string; last: string; peak: number; curve: number[]; /** snow fallen since 1 June, week by week */ fall?: number[] }> }
+export interface Season { year: number; normal: number; expect: number; below: number; near: number; above: number; /** snow since 1 June, and what is usual by the same day */ sofar: { cm: number; usual: number } | null; curve: { normal: number[] }; best: [number, number]; powder: number; hold: number }
 const mean = (a: number[]) => a.reduce((s, x) => s + x, 0) / Math.max(1, a.length), quant = (a: number[], q: number) => { const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * q, k = Math.floor(i); return s[k] + ((s[k + 1] ?? s[k]) - s[k]) * (i - k); };
+/** How much of a winter's snow had fallen by a day, counted from 1 June. */
+const fallenBy = (w: Winter, day: number) => { const m = w.at.mid, f = [0, ...(m.fall ?? [])], x = day / 7, k = Math.floor(x); return k + 1 < f.length ? f[k] + (f[k + 1] - f[k]) * (x - k) : m.cm; };
 /**
- * What kind of winter is coming. Looks at every winter since 1981 that followed a similar Pacific,
- * then pulls that answer most of the way back to normal, because the link is real but weak.
+ * What kind of winter this is. Before it starts: the normal, moved a little by the long-range model.
+ * Once it is under way: what has fallen, plus what every winter since 1981 still brought from this day on. On those winters,
+ * each left out in turn, that cuts the error from 87 cm to 66 by the end of June, 44 by the end of July and 30 by the end of August.
+ * El Niño and La Niña are left out on purpose: over the same winters they gave no help at any lead (docs/PLAN.md).
  */
-export function season(winters: Winter[], summerNino: number, year: number, anomaly?: { snow: number; skill: number }): Season {
-  const cm = winters.map((w) => w.at.mid.cm), normal = mean(cm), kernel = winters.map((w) => (Number.isFinite(w.summer) ? Math.exp(-(((w.summer - summerNino) / 0.7) ** 2) / 2) : 0)), S = kernel.reduce((a, b) => a + b, 0) || 1;
-  const n = S * S / (kernel.reduce((a, b) => a + b * b, 0) || 1), trust = Math.min(0.55, n / (n + 9)), analog = cm.reduce((a, x, i) => a + x * kernel[i], 0) / S; let expect = normal + (analog - normal) * trust;
-  if (anomaly) expect *= 1 + anomaly.snow * anomaly.skill;
-  const lowT = quant(cm, 1 / 3), highT = quant(cm, 2 / 3), share = (f: (x: number) => boolean) => cm.reduce((a, x, i) => a + (f(x) ? kernel[i] : 0), 0) / S, shift = anomaly ? anomaly.snow * anomaly.skill * 0.9 : 0;
-  let below = share((x) => x < lowT) * trust + (1 - trust) / 3 - shift, above = share((x) => x > highT) * trust + (1 - trust) / 3 + shift; below = Math.min(0.85, Math.max(0.08, below)); above = Math.min(0.85, Math.max(0.08, above));
-  const like = winters.map((w, i) => ({ w, k: kernel[i] })).filter((x) => x.k > 0.3).sort((a, b) => b.k - a.k).slice(0, 7).map((x) => x.w).sort((a, b) => a.y - b.y);
-  const len = winters[0].at.mid.curve.length, wk = Array.from({ length: len }, (_, i) => i), line = (ws: Winter[], q: number) => wk.map((i) => Math.round(quant(ws.map((w) => w.at.mid.curve[i] ?? 0), q)));
-  const solid = wk.map((i) => winters.filter((w) => (w.at.mid.curve[i] ?? 0) >= 150).length / winters.length), first = solid.findIndex((x) => x >= 0.75), lastI = solid.findLastIndex((x) => x >= 0.75), opens = [...winters.map((w) => w.at.mid.first).filter(Boolean)].sort();
-  const spread = (quant(cm, 0.8) - quant(cm, 0.2)) / 2;
-  return { year, normal, expect, lo: Math.max(120, expect - spread), hi: expect + spread, below, above, near: 1 - below - above, like, summer: summerNino, curve: { normal: line(winters, 0.5), low: line(winters, 0.2), high: line(winters, 0.8), like: like.length > 2 ? line(like, 0.5) : [] }, best: [first, lastI], opens: opens[opens.length >> 1] ?? '', powder: mean(winters.map((w) => w.at.mid.powder)), hold: mean(winters.map((w) => w.hold)) };
+export function season(winters: Winter[], year: number, anomaly?: { snow: number; skill: number }, fell?: { cm: number; day: number }): Season {
+  const cm = winters.map((w) => w.at.mid.cm), normal = mean(cm), by = winters.map((w) => (fell ? fallenBy(w, fell.day) : 0)), tilt = 1 + (anomaly ? anomaly.snow * anomaly.skill : 0), totals = cm.map((x, i) => (fell?.cm ?? 0) + (x - by[i]) * tilt), n = cm.length;
+  const lowT = quant(cm, 1 / 3), highT = quant(cm, 2 / 3), below = (totals.filter((x) => x < lowT).length + 1) / (n + 3), above = (totals.filter((x) => x > highT).length + 1) / (n + 3);
+  const len = winters[0].at.mid.curve.length, wk = Array.from({ length: len }, (_, i) => i), solid = wk.map((i) => winters.filter((w) => (w.at.mid.curve[i] ?? 0) >= 150).length / n);
+  return { year, normal, expect: mean(totals), below, above, near: 1 - below - above, sofar: fell ? { cm: fell.cm, usual: mean(by) } : null, curve: { normal: wk.map((i) => Math.round(quant(winters.map((w) => w.at.mid.curve[i] ?? 0), 0.5))) }, best: [solid.findIndex((x) => x >= 0.75), solid.findLastIndex((x) => x >= 0.75)], powder: mean(winters.map((w) => w.at.mid.powder)), hold: mean(winters.map((w) => w.hold)) };
 }
+/** Whether to talk about skiing on this day: from March, when the long-range model first reaches the end of the season, until the hill closes. */
+export const seasonNear = (date: string) => date.slice(5) >= '03-01' && date.slice(5) < '10-15';
 /** Weeks in the winter archive count from 1 April. */
 export const winterWeek = (year: number, w: number) => new Date(Date.UTC(year, 3, 1 + w * 7)).toISOString().slice(0, 10);

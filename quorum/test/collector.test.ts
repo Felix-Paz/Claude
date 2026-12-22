@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SERVICES, Refused, Sheet, ready } from '../collector/feeds';
 import { answer, budget, newLedger, plan, refuse, spend, type Feed } from '../collector/quota';
-import { extremes, fallen, isWet, lastReport, note, wetHours, type Log } from '../collector/observe';
+import { extremes, fallen, lastReport, note, wetHours, type Log } from '../collector/observe';
+import { isWet } from '../src/data/metar';
 import { ensembles, family, gather } from '../collector/ensembles';
 import { judge, type Issue, type Sheet as Marks } from '../collector/judge';
 import { SkillBook } from '../src/engine/skill';
@@ -64,6 +65,7 @@ describe('ensembles', () => {
     let n = 0, slept = 0; const slow = await ensembles([at], clock, -10800, (async () => (++n === 3 || n === 6 ? no('Minutely API request limit exceeded. Please try again in one minute.') : yes())) as typeof fetch, async (ms) => { slept += ms; });
     expect(slow.failed).toEqual([]); expect(slow.out.benavidez.length).toBe(all); expect(slept).toBeGreaterThanOrEqual(120e3);
     n = 0; slept = 0; const shut = await ensembles([at], clock, -10800, (async () => (n++, no('Daily API request limit exceeded.'))) as typeof fetch, async (ms) => { slept += ms; }); expect(shut.failed.length).toBe(all); expect(n).toBe(all); expect(slept).toBe(0);
+    n = 0; const cut = await ensembles([at], clock, -10800, (async () => { if (++n === 2) throw new TypeError('fetch failed'); return yes(); }) as typeof fetch, async () => {}); expect(cut.failed).toEqual([]); expect(cut.out.benavidez.length).toBe(all);
     n = 0; const stuck = await ensembles([at], clock, -10800, (async () => (n++, no('Minutely API request limit exceeded.'))) as typeof fetch, async () => {}); expect(stuck.failed.length).toBe(all); expect(n).toBe(all + 3);
   });
   it('counts the members that rain', () => { const v = gather('geps', { time, ...mk(6) } as never, clock, -10800)!; expect(v.v.pop![28]).toBeCloseTo(0.6); expect(v.v.p![28]).toBeCloseTo(1.2); expect(v.days!['2026-12-22']).toEqual({ mm: 3.6, pop: 0.6 }); });

@@ -1,34 +1,65 @@
-/** Seven places, one stand-in for anywhere else. World units are roughly two metres; the camera stands at z = 24 looking up the z axis. */
+/** Eight places, one stand-in for anywhere else. World units are roughly two metres; the camera stands at z = 24 looking up the z axis. */
 import * as THREE from 'three';
-import { Kit, calden, fbm, fence, fir, flag, noise2, poplar, rng, round, willow, windows } from './kit';
+import { Kit, calden, fbm, fence, fir, flag, noise2, poplar, rng, round, windows } from './kit';
 import { ink } from './print';
+import type { Role } from './theme';
 import type { SceneId } from '../engine/places';
 
 export interface Built { group: THREE.Group; tick?: (t: number, wind: number, dt: number) => void; snowLine?: (m: number) => number; lamps?: THREE.Object3D[]; camera?: { y?: number; look?: number; x?: number } }
 type V3 = [number, number, number];
-const flat = (k: Kit, y = 0) => k.land('grass', 160, 34, 40, 10, [0, 0, 12], () => y);
 
-function delta(): Built {
-  const k = new Kit(), r = rng(4), win: { at: V3; w: number; h: number; ry?: number }[] = [];
-  k.add('water', new THREE.PlaneGeometry(220, 120).rotateX(-Math.PI / 2), { at: [0, -0.35, -30] });
-  const bank = (x: number, z: number) => { const c = 4.2 + Math.sin(x * 0.18) * 1.4; return z > c ? 0.05 + Math.min(1, (z - c) * 0.35) * 0.55 + noise2(x, z) * 0.12 : -0.8; };
-  k.land('grass', 120, 22, 110, 22, [0, 0, 12], bank);
-  k.land('grass', 150, 14, 90, 10, [0, 0, -19], (x, z) => (z < -14.5 - Math.sin(x * 0.2) ? 0.15 + noise2(x * 0.5, z) * 0.3 : -0.8));
-  k.land('far', 220, 8, 60, 4, [0, 0, -44], (x) => 1.2 + fbm(x * 0.09, 3) * 2.6);
-  // The house on stilts, as they build them where the river rises.
-  const hx = 2.1, hz = 1.4; for (const [a, b] of [[-1.25, -0.9], [1.25, -0.9], [-1.25, 0.9], [1.25, 0.9], [0, 0.9]]) k.box('stone', 0.16, 2.2, 0.16, [hx + a, -0.8, hz + b]);
-  k.box('stone', 3.5, 0.14, 2.9, [hx, 1.3, hz + 0.3]); k.box('wall', 2.7, 1.7, 1.9, [hx, 1.42, hz]); k.gable('roof', 3.3, 1.15, 2.7, [hx, 3.1, hz]); k.box('stone', 0.34, 1, 0.34, [hx + 0.75, 3.45, hz - 0.35]);
-  for (let i = 0; i <= 6; i++) k.box('wall', 0.06, 0.55, 0.06, [hx - 1.65 + i * 0.55, 1.44, hz + 1.7]); k.box('wall', 3.4, 0.07, 0.07, [hx, 1.98, hz + 1.7]);
-  for (let i = 0; i < 5; i++) k.box('stone', 0.8, 0.08, 0.24, [hx - 2.1 - i * 0.12, 1.15 - i * 0.26, hz + 1 + i * 0.12]);
-  win.push({ at: [hx - 0.72, 2.32, hz + 0.96], w: 0.52, h: 0.68 }, { at: [hx + 0.72, 2.32, hz + 0.96], w: 0.52, h: 0.68 }); k.box('roof', 0.55, 1.15, 0.05, [hx, 1.44, hz + 0.95]);
-  // Dock and boat
-  k.box('stone', 0.7, 0.08, 4.6, [-1.6, 0.12, 2.6]); for (let i = 0; i < 4; i++) k.box('stone', 0.1, 1.1, 0.1, [-1.9 + (i % 2) * 0.6, -0.5, 0.6 + Math.floor(i / 2) * 2.4]);
-  willow(k, -4.1, 0.3, 5.2, 3.7); willow(k, 6.8, -0.1, -0.5, 5.4); willow(k, 11.5, 0, 3.5, 5); willow(k, -9.5, 0, 2.5, 6);
-  for (let i = 0; i < 16; i++) { const x = -40 + i * 5.4 + r() * 3; (r() > 0.5 ? poplar : round)(k, x, 0.2, -18 - r() * 4, 3.4 + r() * 2.6); }
-  for (let i = 0; i < 90; i++) { const x = -14 + r() * 28, z = 3.7 + Math.sin(x * 0.18) * 1.4 + r() * 0.7, h = 0.6 + r() * 0.9; if (Math.abs(x + 1.9) > 0.7) k.add('leaf', new THREE.ConeGeometry(0.035, h, 3).translate(0, h / 2, 0), { at: [x, -0.1, z], rot: [0, 0, (r() - 0.5) * 0.3] }, { sway: 0.16 }); }
-  const g = k.build(), b = new Kit(); b.add('roof', new THREE.CylinderGeometry(0.42, 0.2, 2.3, 8, 1, false, 0, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), { size: [1, 0.8, 1] }); b.box('wall', 0.5, 0.06, 0.62, [0, 0, 0]); const boat = b.build(); boat.position.set(-3.5, -0.18, 1); g.add(boat);
+/** An ordinary house in an ordinary barrio: white walls, tiled roof, a galería, a hedge, and more trees than house. */
+function barrio(): Built {
+  const k = new Kit(), r = rng(4), win: { at: V3; w: number; h: number; ry?: number }[] = [], lawn = (x: number, z: number) => noise2(x * 0.22, z * 0.22) * 0.16 - 0.04 + Math.max(0, -z - 9) * 0.02;
+  k.land('grass', 170, 60, 110, 40, [0, 0, -4], lawn); k.land('far', 220, 8, 70, 3, [0, 0, -46], (x) => 1.6 + fbm(x * 0.1, 3) * 3);
+  // The long wing with the ridge across, and a gabled front that comes forward.
+  const x = 1.9, z = -0.6, y = -0.05; k.box('wall', 4.3, 1.75, 2.3, [x, y, z]); k.gable('roof', 4.9, 1.2, 3, [x, y + 1.7, z]); k.box('wall', 1.75, 2, 1.7, [x + 1.15, y, z + 1.5]); k.gable('roof', 2.7, 1.05, 2.25, [x + 1.15, y + 1.95, z + 1.25], [0, Math.PI / 2, 0]);
+  k.add('wall', new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-0.87, 0), new THREE.Vector2(0.87, 0), new THREE.Vector2(0, 0.81)]), { depth: 0.08, bevelEnabled: false }), { at: [x + 1.15, y + 1.98, z + 2.28] }); k.cyl('roof', 0.15, 0.15, 0.05, [x + 1.15, y + 2.32, z + 2.36], 12, [Math.PI / 2, 0, 0]);
+  k.box('wall', 0.42, 1.5, 0.42, [x - 1.35, y + 2.15, z - 0.25]); k.box('roof', 0.56, 0.12, 0.56, [x - 1.35, y + 3.6, z - 0.25]);
+  // The galería along the wing
+  k.add('roof', new THREE.BoxGeometry(2.62, 0.09, 1.35), { at: [x - 0.98, y + 1.68, z + 1.62], rot: [0.17, 0, 0] }); for (let i = 0; i < 3; i++) k.box('stone', 0.11, 1.58, 0.11, [x - 2.18 + i * 1.08, y, z + 2.15]); k.box('stone', 2.7, 0.07, 1.25, [x - 0.96, y + 0.02, z + 1.72]);
+  k.box('accent', 0.56, 1.25, 0.06, [x - 0.2, y + 0.06, z + 1.16]); win.push({ at: [x - 1.35, y + 0.96, z + 1.17], w: 0.95, h: 0.62 }, { at: [x + 1.15, y + 1.06, z + 2.37], w: 0.72, h: 0.8 }); for (const q of [-1, 1]) k.box('leaf', 0.2, 0.84, 0.05, [x + 1.15 + q * 0.5, y + 0.64, z + 2.36]);
+  k.box('stone', 0.86, 0.1, 0.16, [x + 1.15, y + 0.56, z + 2.42]); for (let i = 0; i < 5; i++) k.ball(i % 2 ? 'accent' : 'leaf', 0.1, [x + 0.83 + i * 0.16, y + 0.72, z + 2.46]);
+  // Stepping stones to the door, clipped shrubs, a hedge along the side
+  for (let i = 0; i < 6; i++) k.cyl('stone', 0.31, 0.31, 0.05, [x - 0.24 - i * 0.2 + (i % 2) * 0.14, lawn(x, z + 2.8 + i * 0.62) + 0.02, z + 2.75 + i * 0.62], 8, [0, i, 0]);
+  for (const [a, b, h] of [[x + 0.1, z + 2.75, 0.3], [x + 2.2, z + 2.7, 0.36], [x - 2.45, z + 2.3, 0.33]]) k.ball('leaf', h, [a, y + h * 0.75, b], [1.15, 0.95, 1], 1, { sway: 0.01 });
+  for (let i = 0; i < 26; i++) { const a = -26 + i * 2 + r() * 0.4; if (Math.abs(a - x) > 3.4) k.ball('leaf', 0.9, [a, 0.3, -5.4 + r() * 0.5], [1.4, 0.75, 0.9], 1, { sway: 0.01 }); }
+  // Trees all round: the one with the swing, big crowns over the roof, the neighbours' behind
+  const tx = -3.15, tz = 1.5; k.limb('stone', [tx, -0.1, tz], [tx + 0.16, 2.3, tz], 0.24, 0.15, 8); k.limb('stone', [tx + 0.12, 1.95, tz], [tx + 1.65, 2.55, tz + 0.15], 0.1, 0.06, 6); k.limb('stone', [tx + 0.14, 2, tz], [tx - 0.9, 2.9, tz], 0.1, 0.05, 6);
+  for (const [a, b, c, h] of [[0.1, 3.35, 0, 1.2], [-1.15, 3.1, 0.1, 0.92], [1.2, 3.15, 0.05, 0.88], [-0.45, 4.05, -0.1, 0.84], [0.75, 3.95, -0.2, 0.76], [-0.6, 2.85, 0.7, 0.62], [0.65, 2.9, 0.55, 0.55]]) k.ball('leaf', h, [tx + a, b, tz + c], [1.15, 0.84, 1.05], 1, { sway: 0.02 });
+  round(k, 5.5, 0, -2.4, 5); round(k, 0.7, 0, -5, 4.6); round(k, -1.7, 0, -6.5, 3.9); round(k, 8.6, 0, 1, 4.6); round(k, -8.4, 0, -1.5, 5.6); round(k, -12, 0, 2.5, 5); round(k, 12.4, 0, -3, 6); poplar(k, 3.9, 0, -6, 5.6); poplar(k, 5, 0, -6.6, 5); fir(k, -5.8, 0, -4.8, 5.4);
+  for (let i = 0; i < 22; i++) { const a = -42 + i * 4 + r() * 2.4; (r() > 0.4 ? round : poplar)(k, a, 0.1, -13 - r() * 12, 3.6 + r() * 2.4); }
+  // The neighbours, just roofs between the trees
+  for (const [a, b, c] of [[-6.4, -14, 3.6], [-15, -15, 4.2], [9.5, -15, 4], [18, -17, 4.4]]) { k.box('wall', c, 1.5, 2.4, [a, 0.1, b]); k.gable('roof', c + 0.6, 1.2, 3, [a, 1.55, b]); }
+  for (let i = 0; i < 150; i++) { const a = -13 + r() * 26, c = 3 + r() * 4.2; k.add('grass', new THREE.ConeGeometry(0.05, 0.16 + r() * 0.2, 3).translate(0, 0.08, 0), { at: [a, lawn(a, c), c], rot: [0, r() * 3, (r() - 0.5) * 0.5] }, { sway: 0.14 }); }
+  const g = k.build(), sw = new Kit(); for (const q of [-1, 1]) sw.limb('metal', [q * 0.27, 0, 0], [q * 0.27, -1.75, 0], 0.017, 0.017, 4); sw.box('accent', 0.68, 0.07, 0.26, [0, -1.8, 0]); const swing = sw.build(); swing.position.set(tx + 1.3, 2.42, tz + 0.12); swing.rotation.y = 0.35; g.add(swing);
+  const lamps = [windows(win)]; g.add(...lamps); let a = 0.1, v = 0; // a pendulum the wind leans on
+  return { group: g, lamps, tick: (t, wind, dt) => { const d = Math.min(0.04, dt); v += (-5.4 * a - 0.22 * v + wind * (1.3 + 1.5 * Math.sin(t * 2.32) + noise2(t * 0.6, 3)) * 0.8) * d; a = Math.max(-0.6, Math.min(0.6, a + v * d)); swing.rotation.x = a; } };
+}
+
+/** El Chajá: open country cut into chacras. A pink casco under eucalyptus, a white gate, horses, and the bird that names it. */
+function chacra(): Built {
+  const k = new Kit(), r = rng(21), win: { at: V3; w: number; h: number; ry?: number }[] = [], h = (x: number, z: number) => fbm(x * 0.05, z * 0.05) * 0.9 - 0.42 + Math.max(0, -z - 14) * 0.014;
+  k.land('grass', 220, 96, 90, 50, [0, 0, -20], h); k.land('far', 260, 8, 80, 3, [0, 0, -76], (x) => 1.2 + fbm(x * 0.07, 3) * 2.6);
+  // The casco: one tall floor, parapet, a gallery of thin iron posts under a tin roof, a mirador on top
+  const x = 2.7, z = -2.6, y = h(x, z) - 0.06; k.box('wall', 5, 2.1, 2.6, [x, y, z]); k.box('metal', 5.16, 0.13, 2.76, [x, y + 2.1, z]); k.box('wall', 4.9, 0.3, 2.5, [x, y + 2.2, z]); k.box('wall', 1.35, 1.5, 1.35, [x + 0.7, y + 2.4, z - 0.1]); k.box('metal', 1.5, 0.11, 1.5, [x + 0.7, y + 3.9, z - 0.1]); k.hip('roof', 1.6, 0.6, 1.6, [x + 0.7, y + 4, z - 0.1]);
+  k.add('roof', new THREE.BoxGeometry(5.3, 0.07, 1.35), { at: [x, y + 1.8, z + 1.95], rot: [0.16, 0, 0] }); for (let i = 0; i < 7; i++) k.cyl('metal', 0.045, 0.04, 1.68, [x - 2.5 + i * 0.833, y, z + 2.52], 6); k.box('stone', 5.4, 0.1, 1.5, [x, y - 0.02, z + 1.95]);
+  for (let i = 0; i < 5; i++) { const a = x - 1.9 + i * 0.95; if (i === 2) k.box('leaf', 0.56, 1.4, 0.05, [a, y + 0.05, z + 1.31]); else { win.push({ at: [a, y + 0.86, z + 1.33], w: 0.36, h: 1 }); for (const q of [-1, 1]) k.box('leaf', 0.15, 1.05, 0.05, [a + q * 0.27, y + 0.34, z + 1.32]); } } win.push({ at: [x + 0.7, y + 3.14, z + 0.59], w: 0.34, h: 0.62 });
+  // Eucalyptus: bare pale trunks, the leaves high up and to one side
+  const gum = (a: number, c: number, H: number) => { const b = h(a, c) - 0.1, q = (r() - 0.5) * 0.16 * H; k.limb('metal', [a, b, c], [a + q, b + H * 0.62, c], 0.03 * H, 0.016 * H, 6); k.limb('metal', [a + q * 0.7, b + H * 0.45, c], [a + q - 0.14 * H, b + H * 0.7, c], 0.014 * H, 0.008 * H, 5); for (let i = 0; i < 6; i++) k.ball('leaf', H * (0.1 + r() * 0.05), [a + q + (r() - 0.55) * 0.3 * H, b + H * (0.6 + i * 0.07), c + (r() - 0.5) * 0.2 * H], [1.25, 0.9, 1.1], 1, { sway: 0.025 }); };
+  gum(-5.1, -1.6, 5.3); gum(-7.2, -4.4, 6.8); gum(6.7, -4.4, 6.6); gum(8.6, -3.6, 7.2); gum(5.2, -6.2, 6.2); for (let i = 0; i < 9; i++) gum(-19 + i * 1.7, -15 - i * 0.4, 5.4 + r()); for (let i = 0; i < 12; i++) gum(9 + i * 2.1, -17 - r() * 3, 5.6 + r() * 1.4); for (let i = 0; i < 26; i++) round(k, -50 + i * 4 + r() * 2, 0.3, -48 - r() * 8, 3 + r() * 1.6);
+  // White rails either side of the gate
+  const fz = 3.6, rail = (a: number, b: number) => { const n = Math.round((b - a) / 1.35), d = (b - a) / n; for (let i = 0; i <= n; i++) { const c = a + i * d, q = h(c, fz); k.box('metal', 0.1, 0.92, 0.1, [c, q - 0.05, fz]); if (i) for (const e of [0.34, 0.74]) k.limb('metal', [c - d, h(c - d, fz) + e, fz], [c, q + e, fz], 0.035, 0.035, 4); } }; rail(-24, -2.5); rail(-0.3, 24);
+  for (const a of [-2.5, -0.3]) { const q = h(a, fz) - 0.05; k.box('metal', 0.22, 1.35, 0.22, [a, q, fz]); k.ball('metal', 0.14, [a, q + 1.44, fz]); }
+  for (let i = 0; i < 7; i++) k.cyl('stone', 0.5 + i * 0.03, 0.5 + i * 0.03, 0.03, [-1.4 + (6 - i) * 0.42, h(-1.4 + (6 - i) * 0.42, fz + 0.6 - i * 0) + 0.03, 3.4 - (6 - i) * 0.62], 9);
+  const horse = (a: number, c: number, q: number, role: Role, graze: boolean, S = 1) => { const b = h(a, c), H = new Kit(), P = (u: number, v: number, w: number): V3 => [u * q * S, v * S, w * S]; H.ball(role, 0.36 * S, P(0, 1.02, 0), [1.6, 0.85, 0.78], 2); H.limb(role, P(0.42, 1.12, 0), graze ? P(0.88, 0.62, 0) : P(0.78, 1.62, 0), 0.19 * S, 0.12 * S, 7); H.limb(role, graze ? P(0.84, 0.66, 0) : P(0.74, 1.62, 0), graze ? P(1.02, 0.2, 0) : P(1.12, 1.4, 0), 0.12 * S, 0.07 * S, 6); H.limb('stone', P(0.36, 1.3, 0), graze ? P(0.82, 0.86, 0) : P(0.66, 1.74, 0), 0.05 * S, 0.05 * S, 4); H.limb('stone', P(-0.54, 1.15, 0), P(-0.72, 0.48, 0), 0.05 * S, 0.02 * S, 5); for (const [u, w] of [[0.36, 0.14], [0.3, -0.14], [-0.4, 0.14], [-0.34, -0.14]]) H.limb(role, P(u, 0.95, w), P(u * 1.04, 0, w), 0.075 * S, 0.035 * S, 5); const m = H.build(); m.position.set(a, b - 0.02, c); return m; };
+  for (let i = 0; i < 260; i++) { const a = -18 + r() * 36, c = -8 + r() * 15; if (c < 0 && Math.abs(a - x) < 3.4) continue; k.add('grass', new THREE.ConeGeometry(0.07, 0.3 + r() * 0.36, 4).translate(0, 0.16, 0), { at: [a, h(a, c), c], rot: [(r() - 0.5) * 0.4, r() * 3, (r() - 0.5) * 0.4] }, { sway: 0.2 }); }
+  // The chajá on its post: grey, heavy, crest up, white collar
+  const B = new Kit(); B.ball('water', 0.25, [0, 0.36, 0], [1.35, 0.92, 0.85], 2); B.limb('water', [0.2, 0.46, 0], [0.34, 0.84, 0], 0.09, 0.06, 7); B.cyl('metal', 0.085, 0.085, 0.055, [0.3, 0.68, 0], 8, [0, 0, -0.35]); B.ball('water', 0.095, [0.37, 0.9, 0], [1.1, 0.95, 0.9], 2); B.cone('accent', 0.035, 0.13, [0.44, 0.89, 0], 5, [0, 0, -1.7]); for (const q of [-1, 0, 1]) B.limb('water', [0.31, 0.95, 0], [0.18 - q * 0.02, 1.04 + q * 0.05, q * 0.03], 0.02, 0.006, 4); B.limb('water', [-0.24, 0.36, 0], [-0.5, 0.26, 0], 0.11, 0.05, 6); for (const q of [-1, 1]) B.limb('accent', [0.02, 0.2, q * 0.08], [0.03, 0, q * 0.08], 0.022, 0.022, 4); const bird = B.build(); const bx = -2.5; bird.position.set(bx, h(bx, fz) + 1.5, fz); bird.scale.setScalar(1.15);
+  const g = k.build(), herd = [horse(-1.15, -2.2, -1, 'roof', false, 1.05), horse(-3.7, -4.6, 1, 'stone', true, 1.05), horse(-2.4, -9.5, 1, 'roof', true)]; g.add(bird, ...herd);
+  const gate = new Kit(); for (const q of [0.2, 0.46, 0.72, 0.98]) gate.limb('metal', [0, q, 0], [1.95, q, 0], 0.035, 0.035, 4); gate.limb('metal', [0, 0.2, 0], [1.95, 0.98, 0], 0.03, 0.03, 4); for (const q of [0.04, 1.93]) gate.box('metal', 0.08, 0.95, 0.07, [q, 0.12, 0]); const leaf = gate.build(); leaf.position.set(-2.4, h(-2.4, fz) - 0.02, fz); g.add(leaf);
   const lamps = [windows(win)]; g.add(...lamps);
-  return { group: g, lamps, tick: (t) => { boat.position.y = -0.18 + Math.sin(t * 1.1) * 0.04; boat.rotation.z = Math.sin(t * 0.9) * 0.03; boat.rotation.y = 0.2 + Math.sin(t * 0.2) * 0.06; } };
+  return { group: g, lamps, tick: (t, wind) => { leaf.rotation.y = -0.5 - Math.sin(t * 0.5) * 0.05 * (0.4 + wind * 3); const look = noise2(t * 0.22, 7); bird.rotation.y = (look > 0.5 ? 1 : -0.35) * 0.4; bird.position.y = h(bx, fz) + 1.5 + Math.max(0, Math.sin(t * 1.7)) * 0.015; herd.forEach((m, i) => { m.rotation.z = Math.sin(t * 0.6 + i * 2) * 0.012; }); } };
 }
 
 function river(): Built {
@@ -170,4 +201,4 @@ function plain(): Built {
   for (let i = 0; i < 9; i++) poplar(k, 2.6 + i * 1.15, h(2.6 + i * 1.15, -1 - i * 1.4), -1 - i * 1.4, 5.4 - i * 0.1); for (let i = 0; i < 14; i++) { const x = -28 + r() * 56, z = -14 - r() * 26; round(k, x, h(x, z), z, 2.6 + r() * 2); } round(k, -4, h(-4, 2), 2, 3.4);
   const x = -0.4, z = -2.6, y = h(x, z) - 0.1; k.box('wall', 2, 1.2, 1.4, [x, y, z]); k.gable('roof', 2.4, 0.95, 1.9, [x, y + 1.2, z]); const g = k.build(), lamps = [windows([{ at: [x - 0.45, y + 0.68, z + 0.72], w: 0.32, h: 0.4 }, { at: [x + 0.45, y + 0.68, z + 0.72], w: 0.32, h: 0.4 }])]; g.add(...lamps); return { group: g, lamps };
 }
-export const SCENES: Record<SceneId, () => Built> = { delta, river, city, mountain, cape, beach, pampa, plain };
+export const SCENES: Record<SceneId, () => Built> = { barrio, chacra, river, city, mountain, cape, beach, pampa, plain };

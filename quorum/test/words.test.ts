@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { SkillBook } from '../src/engine/skill';
 import { fuse, type Forecast, type Voice } from '../src/engine/fuse';
-import { dayBrief, headline, rainAnswer, restOfDay, verdictTitle, verdictWord } from '../src/engine/brief';
+import { WEEK, dayBrief, headline, hoursLeft, nextLine, rainAnswer, restOfDay, verdictTitle, verdictWord } from '../src/engine/brief';
 import { daysAhead, stretches, why, type Climate } from '../src/engine/outlook';
+import { pitch } from '../src/engine/pitch';
+import { PLACES } from '../src/engine/places';
 import { amount, clock, dates, deg, gusts, height, IMPERIAL, join, METRIC, rain, snow, tick, usePrefs, when, wind, type Prefs } from '../src/engine/words';
 
 const HOME: Prefs = { lang: 'en', clock: 24, ...METRIC }, set = (p: Partial<Prefs>) => usePrefs(() => ({ ...HOME, ...p })), plain = (s: string) => s.replace(/\u00a0/g, ' ');
@@ -53,7 +55,19 @@ describe('the best fifteen days', () => {
   const days = daysAhead(c, 'x', '2026-12-21', 91), { all, best } = stretches(days);
   it('starts tomorrow and is fifteen in a row', () => { expect(days[0].date).toBe('2026-12-22'); expect(best.n).toBe(15); expect(all).toHaveLength(77); expect((Date.parse(best.to) - Date.parse(best.from)) / 864e5).toBe(14); });
   it('finds the dry mild spell', () => { expect(best.from >= '2027-02-10' && best.to <= '2027-03-12').toBe(true); expect(best.wetDays).toBeLessThan(3); expect(all.every((s) => s.score <= best.score + 1e-6)).toBe(true); });
-  it('says why', () => { expect(why(best, all, best)).toMatch(/^Picked for less rain and/); expect(why(all[0], all, best)).toMatch(/^Expect .*more rain/); set({ lang: 'es' }); expect(why(best, all, best)).toMatch(/^Se destacan por menos lluvia y/); });
+  it('compares other dates with them', () => { expect(why(all[0], all, best)).toMatch(/^Expect .*more rain/); set({ lang: 'es' }); expect(why(all[0], all, best)).toMatch(/^Esperá .*más lluvia/); });
+  it('argues for them, place by place, in both languages', () => {
+    for (const p of PLACES) { const said = (['en', 'es'] as const).map((lang) => { set({ lang }); return pitch(p, -10800, days, all, best); });
+      for (const s of said) { expect(s).toContain(p.name); expect(s).not.toMatch(/undefined|NaN|null|Infinity|—|!|  |\.\.|\bde el\b|\ba el\b| [,.]/); expect(s.length).toBeGreaterThan(120); expect(s.length).toBeLessThan(430); expect(s).toMatch(/\.$/); }
+      expect(said[1]).not.toMatch(/\b(the|rain|dry|days|with|and|afternoons|nights)\b/i); expect(said[0]).not.toBe(said[1]); }
+  });
+});
+
+describe('the front page', () => {
+  it('stops at midnight, and shows the night when little of the day is left', () => {
+    const noon = hoursLeft(cast(() => () => 0, 12)), late = hoursLeft(cast(() => () => 0, 22)); expect([noon.night, noon.hs[0].lh, noon.hs.at(-1)!.lh, noon.hs.length]).toEqual([false, 12, 23, 12]); expect([late.night, late.hs[0].lh, late.hs.at(-1)!.lh, late.hs.length]).toEqual([true, 22, 6, 9]);
+  });
+  it('only promises a week', () => { const f = cast(() => (h) => (h > 8 * 24 ? 5 : 0)); expect(f.days.length).toBeGreaterThan(WEEK); expect(nextLine(f)).toBe('Nothing likely in the next seven days.'); expect(headline(f)).toMatch(/^Dry all week|^Dry/); });
 });
 
 describe('the front page agrees with itself', () => {

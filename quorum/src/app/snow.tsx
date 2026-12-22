@@ -3,7 +3,9 @@ import { BANDS, surfaceSay, surfaceWord, winterWeek, type Band, type Mountain, t
 import { cap, dates, dateWord, deg, gusts, height, month, snow, snowNum, snowRange, snowTotal, snowUnit, tr, weekday, wind } from '../engine/words';
 import { climate, far, forecastFor, inSeason, now, skiPlace, slopes, winter } from './store';
 import { curve, useWidth } from './charts';
+import { Fold, Panel } from './panel';
 import { cls, dayName } from './shared';
+import { WEEK } from '../engine/brief';
 import { Waiting } from './tabs';
 import { themeAt } from './Poster';
 import { heightAt, paintSlope } from '../scene/slope';
@@ -20,7 +22,7 @@ function Profile({ m, z }: { m: Mountain; z: Record<Band, number> }) {
   const at: Record<Band, number> = { base: 0.09, mid: 0.435, top: 0.69 }, line = d.line > z.base && d.line < 2330 ? d.line : null;
   return (
     <div class="profile"><div class="face" ref={ref} style={{ height: `${H}px` }}><canvas ref={cv} style={{ width: '100%', height: `${H}px` }} />
-      {line && <div class="zero" style={{ top: `${y(line)}px` }}><span>{tr('Cold enough to snow above', 'Frío para nevar desde')} {height(line)}</span></div>}
+      {line && <div class="zero" style={{ top: `${y(line)}px` }}><span>{tr('Would snow above', 'Nevaría desde')} {height(line)}</span></div>}
       {BANDS.map((b) => <i key={b} class="mk" style={{ top: `${y(heightAt(at[b]))}px`, left: `${at[b] * 100}%` }} />)}</div>
       <dl>{[...BANDS].reverse().map((b) => <div key={b}><dt>{bandName(b)} <small>{height(z[b])}</small></dt><dd>{surfaceWord(h.surf[b])}</dd><dd class="n">{deg(h.t[b])}</dd><dd class="n">{b === 'top' ? `${tr('Wind', 'Viento')} ${wind(h.wind)}` : b === 'mid' ? (h.see < 1 ? tr('In cloud', 'En la nube') : tr('Clear of cloud', 'Sin nubes')) : `${tr('Wind', 'Viento')} ${wind(live.w)}`}</dd></div>)}</dl>
     </div>
@@ -28,16 +30,16 @@ function Profile({ m, z }: { m: Mountain; z: Record<Band, number> }) {
 }
 
 function SlopeDays({ m, open: season }: { m: Mountain; open: boolean }) {
-  const f = forecastFor(skiPlace.value)!, [open, set] = useState<string | null>(null), ds = m.days.slice(0, 10), most = Math.max(10, ...ds.map((d) => d.range.top[1]));
+  const f = forecastFor(skiPlace.value)!, [open, set] = useState<string | null>(null), ds = m.days.slice(0, WEEK), most = Math.max(10, ...ds.map((d) => d.range.top[1]));
   return (
     <ol class="days slope">{ds.map((d, i) => { const day = f.days[i], on = open === d.date, any = d.range.top[1] >= 0.5; return (
-      <li key={d.date} class={cls(on && 'open')}>
+      <li key={d.date} class={cls(on && 'open')} style={{ '--i': i }}>
         <button type="button" aria-expanded={on} onClick={() => set(on ? null : d.date)}>
           <span class="nm"><b>{dayName(f, day, true)}</b><small>{dateWord(d.date, true)}</small></span>
           <span class="flakes"><i style={{ width: `${(Math.min(most, d.range.top[1]) / most) * 100}%` }} /><b style={{ width: `${(Math.min(most, d.cm.top) / most) * 100}%` }} /></span>
           <span class="cm">{any ? snowNum(d.cm.top) || '<1' : 0}<small> {snowUnit()}</small></span><span class="lift">{season ? holdWord(d.hold) : `${tr('Gusts', 'Ráfagas')} ${gusts(d.gust)}`}</span>
         </button>
-        {on && <div class="more"><p>{slopeBrief(d, season)}</p><dl class="mini">{([[tr('New snow, top', 'Nieve nueva, cumbre'), cap(snowRange(...d.range.top))], [tr('Middle', 'Media'), cap(snowRange(...d.range.mid))], [tr('Base', 'Base'), cap(snowRange(...d.range.base))], [tr('Snow falls above', 'Nieva desde'), d.line < 700 ? tr('All heights', 'Toda altura') : height(d.line)], [tr('Ridge gusts', 'Ráfagas en el filo'), gusts(d.gust)], [tr('Visibility', 'Visibilidad'), seeWord(d.see)]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>}
+        <Fold open={on}>{() => <div class="more"><p>{slopeBrief(d, season)}</p><dl class="mini">{([[tr('New snow, top', 'Nieve nueva, cumbre'), cap(snowRange(...d.range.top))], [tr('Middle', 'Media'), cap(snowRange(...d.range.mid))], [tr('Base', 'Base'), cap(snowRange(...d.range.base))], [tr('Snow falls above', 'Nieva desde'), d.line < 700 ? tr('All heights', 'Toda altura') : height(d.line)], [tr('Ridge gusts', 'Ráfagas en el filo'), gusts(d.gust)], [tr('Visibility', 'Visibilidad'), seeWord(d.see)]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>}</Fold>
       </li>); })}</ol>
   );
 }
@@ -66,31 +68,33 @@ function SeasonCurve({ s }: { s: Season }) {
 
 const seasonWord = (s: Season) => { const r = s.expect / s.normal; return r < 0.85 ? tr('below normal', 'bajo lo normal') : r < 0.965 ? tr('a little below normal', 'algo bajo lo normal') : r <= 1.035 ? tr('close to normal', 'cerca de lo normal') : r <= 1.15 ? tr('a little above normal', 'algo sobre lo normal') : tr('above normal', 'sobre lo normal'); };
 function why(s: Season): string {
-  const v = climate.value!.nino.at(-1)![1], a = Math.abs(v), met = s.like.filter((w) => w.at.mid.cm >= s.normal).length, name = v > 0 ? 'El Niño' : 'La Niña', june = far.value[skiPlace.value.id]?.monthly.filter((m) => m.from >= `${s.year}-06` && m.from <= `${s.year}-09-30` && m.s != null) ?? [], lean = june.reduce((q, m) => q + m.s!, 0) / (june.length || 1), out: string[] = [];
-  if (a >= 0.5 && s.like.length > 2) out.push(tr(`It is ${v > 0 ? 'an' : 'a'} ${name} year. Of the ${s.like.length} winters that began like this one, ${met} had normal snow or better.`, `Es un año de ${name}. De los ${s.like.length} inviernos que empezaron como este, ${met} tuvieron nieve normal o más.`));
-  if (Math.abs(lean) >= 0.06) out.push(lean < 0 ? tr('The first look at the winter also points to a bit less.', 'La primera mirada al invierno también apunta a un poco menos.') : tr('The first look at the winter points to a bit more.', 'La primera mirada al invierno apunta a un poco más.'));
-  out.push(tr('It is early, so take this as a lean and not a promise.', 'Falta mucho: es una tendencia, no una promesa.')); return out.join(' ');
+  const v = climate.value!.nino.at(-1)![1], june = far.value[skiPlace.value.id]?.monthly.filter((m) => m.from >= `${s.year}-06` && m.from <= `${s.year}-09-30` && m.s != null) ?? [], lean = june.reduce((q, m) => q + m.s!, 0) / (june.length || 1), out: string[] = [], U = snowUnit();
+  if (s.sofar) out.push(tr(`${snowTotal(s.sofar.cm)} ${U} have fallen since 1 June. By this date it is usually ${snowTotal(s.sofar.usual)}.`, `Cayeron ${snowTotal(s.sofar.cm)} ${U} desde el 1 de junio. A esta fecha suelen ser ${snowTotal(s.sofar.usual)}.`));
+  if (Math.abs(lean) >= 0.06) out.push(lean < 0 ? tr('The long-range outlook points to a bit less than usual.', 'El pronóstico de largo plazo apunta a algo menos que lo habitual.') : tr('The long-range outlook points to a bit more than usual.', 'El pronóstico de largo plazo apunta a algo más que lo habitual.'));
+  else if (june.length) out.push(tr('The long-range outlook shows nothing out of the ordinary.', 'El pronóstico de largo plazo no muestra nada fuera de lo común.'));
+  if (Math.abs(v) >= 0.5) { const name = v > 0 ? 'El Niño' : 'La Niña'; out.push(tr(`It is ${v > 0 ? 'an' : 'a'} ${name} year, but in ${climate.value!.winters.length} winters that has made no real difference to the snow here.`, `Es un año de ${name}, pero en ${climate.value!.winters.length} inviernos eso no cambió la nieve de acá.`)); }
+  return out.join(' ') || tr(`A typical year, going by the last ${climate.value!.winters.length} winters.`, `Un año típico, según los últimos ${climate.value!.winters.length} inviernos.`);
 }
 
 export function Snow() {
   const m = slopes.value, s = winter.value, p = skiPlace.value, f = forecastFor(p); if (!m || !s || !f || !p.ski) return <Waiting />;
-  const on = inSeason.value, big = m.days.slice(0, 10).reduce((a, d) => (d.cm.top > a.cm.top ? d : a)), bare = m.pack.mid.swe < 18, gone = m.pack.top.swe < 18, w0 = winterWeek(s.year, s.best[0]), w1 = winterWeek(s.year, s.best[1]);
+  const on = inSeason.value, big = m.days.slice(0, WEEK).reduce((a, d) => (d.cm.top > a.cm.top ? d : a)), bare = m.pack.mid.swe < 18, gone = m.pack.top.swe < 18, w0 = winterWeek(s.year, s.best[0]), w1 = winterWeek(s.year, s.best[1]);
   const [tn, te] = [s.normal, s.expect].map(snowTotal), U = snowUnit(), left = Math.max(1, Math.round((Date.parse(`${s.year}-06-20`) - now.value * 1000) / 6048e5 / 4.35));
-  const outlook = <section class="alt" key="o"><h2>{tr('Winter', 'Invierno')} {s.year}</h2><p class="answer">{cap(seasonWord(s))}</p>
+  const outlook = <Panel key="o" title={`${tr('Winter', 'Invierno')} ${s.year}`}><p class="answer">{cap(seasonWord(s))}</p>
     <p>{tr(`About ${te} ${U} of snow at mid-mountain from June to September. A normal winter brings ${tn}.`, `Unos ${te} ${U} de nieve en la cota media de junio a septiembre. Un invierno normal trae ${tn}.`)}</p>
-    <div class="odds" role="img" aria-label={([['Below normal', 'Bajo lo normal', s.below], ['normal', 'normal', s.near], ['above', 'sobre lo normal', s.above]] as const).map(([e, x, v]) => `${pc(v)}% ${tr(e as string, x as string)}`).join(', ')}>{([[tr('Below normal', 'Menos'), s.below, 'b'], [tr('Normal', 'Normal'), s.near, 'n'], [tr('Above', 'Más'), s.above, 'a']] as const).map(([k, v, c]) => <div key={c} class={c} style={{ flexGrow: v }}><b>{pc(v)}%</b><span>{k}</span></div>)}</div>
-    <h3>{tr('Why', 'Por qué')}</h3><p>{why(s)}</p></section>;
-  const when = <section key="w"><h2>{tr('When to go', 'Cuándo ir')}</h2><p class="answer dates">{cap(dates(w0, w1))}</p><p>{tr('Three winters in four have had enough snow to ski from mid-mountain then.', 'Tres de cada cuatro inviernos tuvieron nieve suficiente para esquiar desde la cota media en esas fechas.')}</p><SeasonCurve s={s} /><p>{tr(`A normal winter has about ${Math.round(s.powder)} powder days, and ${Math.round(s.hold)} when wind shuts the upper lifts.`, `Un invierno normal tiene unos ${Math.round(s.powder)} días de nieve polvo y ${Math.round(s.hold)} en que el viento cierra los medios de arriba.`)}</p></section>;
-  const days = <section key="d"><h2>{tr('The next ten days up there', 'Los próximos diez días arriba')}</h2><p>{big.range.top[1] >= 1 ? tr(`Most snow on ${weekday(big.date)}: ${snowRange(...big.range.top)} at the top.`, `Lo que más nieva, el ${weekday(big.date)}: ${snowRange(...big.range.top)} en la cumbre.`) : tr('No snow in sight, at any height.', 'Nada de nieve a la vista, a ninguna altura.')}</p><SlopeDays m={m} open={on} /><p class="fine">{tr('New snow at the top. The blue part is how much more could fall.', 'Nieve nueva en la cumbre. La parte azul es cuánta más podría caer.')}</p></section>;
+    {Math.max(s.below, s.above) > 0.38 && <div class="odds" role="img" aria-label={([['Below normal', 'Bajo lo normal', s.below], ['normal', 'normal', s.near], ['above', 'sobre lo normal', s.above]] as const).map(([e, x, v]) => `${pc(v)}% ${tr(e as string, x as string)}`).join(', ')}>{([[tr('Below normal', 'Menos'), s.below, 'b'], [tr('Normal', 'Normal'), s.near, 'n'], [tr('Above', 'Más'), s.above, 'a']] as const).map(([k, v, c]) => <div key={c} class={c} style={{ flexGrow: v }}><b>{pc(v)}%</b><span>{k}</span></div>)}</div>}
+    <h3>{tr('Why', 'Por qué')}</h3><p>{why(s)}</p></Panel>;
+  const when = <Panel key="w" title={tr('When to go', 'Cuándo ir')}><p class="answer dates">{cap(dates(w0, w1))}</p><p>{tr('Three winters in four have had enough snow to ski from mid-mountain then.', 'Tres de cada cuatro inviernos tuvieron nieve suficiente para esquiar desde la cota media en esas fechas.')}</p><SeasonCurve s={s} /><p>{tr(`A normal winter has about ${Math.round(s.powder)} powder days, and ${Math.round(s.hold)} when wind shuts the upper lifts.`, `Un invierno normal tiene unos ${Math.round(s.powder)} días de nieve polvo y ${Math.round(s.hold)} en que el viento cierra los medios de arriba.`)}</p></Panel>;
+  const days = <Panel key="d" class="list" title={tr('This week up there', 'Esta semana arriba')}><p>{big.range.top[1] >= 1 ? tr(`Most snow on ${weekday(big.date)}: ${snowRange(...big.range.top)} at the top.`, `Lo que más nieva, el ${weekday(big.date)}: ${snowRange(...big.range.top)} en la cumbre.`) : tr('No snow in sight, at any height.', 'Nada de nieve a la vista, a ninguna altura.')}</p><SlopeDays m={m} open={on} /><p class="fine">{tr('New snow at the top. The blue part is how much more could fall.', 'Nieve nueva en la cumbre. La parte azul es cuánta más podría caer.')}</p></Panel>;
   const ratio = s.expect / s.normal;
   return (
     <>
       <div class="lead"><h1>{on ? onHead(m) : ratio < 0.965 ? tr(`${s.year} leans a little short on snow`, `${s.year} apunta a algo menos de nieve`) : ratio > 1.035 ? tr(`${s.year} leans snowier than normal`, `${s.year} apunta a más nieve que lo normal`) : tr(`${s.year} looks like a normal winter`, `${s.year} pinta como un invierno normal`)}</h1>
         <p>{on ? slopeBrief(m.days[0]) : [tr(`Expect about ${Math.round(ratio * 100)}% of a normal winter’s snow.`, `Se espera cerca del ${Math.round(ratio * 100)}% de la nieve de un invierno normal.`), gone ? tr('For now the mountain is bare.', 'Por ahora el cerro está pelado.') : bare ? tr('For now only patches are left near the top.', 'Por ahora quedan solo manchones cerca de la cumbre.') : tr('There is still snow up there.', 'Todavía queda nieve arriba.'), tr(`Skiing is ${left} month${left === 1 ? '' : 's'} away.`, `${left === 1 ? 'Falta 1 mes' : `Faltan ${left} meses`} para esquiar.`)].join(' ')}</p></div>
-      <section class="slim"><h2>{tr('Right now', 'Ahora')}</h2><Profile m={m} z={p.ski} /><p class="fine">{tr('Worked out from the weather, not measured on site.', 'Calculado a partir del tiempo, no medido en el cerro.')}</p></section>
+      <Panel class="peaks" title={tr('Right now', 'Ahora')}><Profile m={m} z={p.ski} /><p class="fine">{tr('Worked out from the weather, not measured on site.', 'Calculado a partir del tiempo, no medido en el cerro.')}</p></Panel>
       {on ? [days, when, outlook] : [outlook, when, days]}
     </>
   );
 }
 const pc = (x: number) => Math.round(x * 100);
-function onHead(m: Mountain): string { const d = m.days[0], n = m.days.slice(0, 3).reduce((s, x) => s + x.cm.top, 0); return d.hold >= 0.7 ? tr('Too windy up top today', 'Demasiado viento arriba hoy') : n >= 25 ? tr('A proper dump on the way', 'Se viene una buena nevada') : d.cm.top >= 5 ? tr('Fresh snow today', 'Nieve fresca hoy') : `${surfaceWord(d.surf.mid)} ${tr('today', 'hoy')}`; }
+function onHead(m: Mountain): string { if (m.pack.mid.swe < 18) return m.pack.top.swe < 18 ? tr('Bare slopes today', 'Cerro pelado hoy') : tr('Snow only near the top', 'Nieve solo cerca de la cumbre'); const d = m.days[0], n = m.days.slice(0, 3).reduce((s, x) => s + x.cm.top, 0); return d.hold >= 0.7 ? tr('Too windy up top today', 'Demasiado viento arriba hoy') : n >= 25 ? tr('A proper dump on the way', 'Se viene una buena nevada') : d.cm.top >= 5 ? tr('Fresh snow today', 'Nieve fresca hoy') : `${surfaceWord(d.surf.mid)} ${tr('today', 'hoy')}`; }

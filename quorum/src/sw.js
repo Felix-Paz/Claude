@@ -2,7 +2,10 @@ const ANY = { ignoreSearch: true, ignoreVary: true };
 /* The app opens without a connection and shows the last forecast it saw. */
 const SHELL = 'quorum-__STAMP__', DATA = 'quorum-data', FILES = __FILES__;
 
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
+/* What the app has learned and the climate. Without them a saved forecast would be read with every source counting the same. Saved on the first visit, before anything asks for them again. */
+const KNOWN = ['skill', 'climate', 'pack', 'score', 'far'].map((f) => `data/${f}.json`);
+
+self.addEventListener('install', (e) => { e.waitUntil(Promise.all([caches.open(SHELL).then((c) => c.addAll(FILES)), caches.open(DATA).then((c) => Promise.all(KNOWN.map((f) => c.add(f).catch(() => {}))))]).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('quorum-') && k !== SHELL && k !== DATA).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 
 /** Asks the network, but gives up after a few seconds on a bad connection and uses what is saved. */

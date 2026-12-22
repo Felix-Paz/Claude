@@ -60,11 +60,6 @@ export function windows(list: { at: V3; w: number; h: number; ry?: number }[]): 
 
 // Trees, each cut the way it grows in its own place.
 export function poplar(k: Kit, x: number, y: number, z: number, h: number, r = rng(x * 99)) { k.cyl('stone', 0.05 * h * 0.4, 0.03 * h * 0.4, h * 0.25, [x, y, z], 5); for (let i = 0; i < 4; i++) k.ball('leaf', h * (0.15 - i * 0.022), [x + (r() - 0.5) * 0.06 * h, y + h * (0.27 + i * 0.19), z], [0.85, 1.75, 0.85], 1, { sway: 0.012 }); }
-export function willow(k: Kit, x: number, y: number, z: number, h: number, r = rng(x * 31 + z)) {
-  k.limb('stone', [x, y, z], [x + 0.08 * h, y + h * 0.55, z], 0.05 * h, 0.03 * h);
-  k.ball('leaf', h * 0.34, [x + 0.08 * h, y + h * 0.72, z], [1.15, 0.72, 1.05], 1, { sway: 0.03 });
-  for (let i = 0; i < 13; i++) { const a = (i / 13) * 6.28 + r() * 0.3, d = h * (0.28 + r() * 0.12), l = h * (0.34 + r() * 0.24); k.add('leaf', new THREE.ConeGeometry(h * 0.075, l, 5).rotateX(Math.PI).translate(0, -l / 2, 0), { at: [x + 0.08 * h + Math.cos(a) * d, y + h * 0.7, z + Math.sin(a) * d] }, { sway: 0.05 }); }
-}
 export function round(k: Kit, x: number, y: number, z: number, h: number, role: Role = 'leaf', r = rng(x * 53 + z * 7)) {
   k.limb('stone', [x, y, z], [x + (r() - 0.5) * 0.1 * h, y + h * 0.5, z], 0.045 * h, 0.028 * h);
   for (let i = 0; i < 6; i++) { const a = i * 1.05 + r(), d = i ? 0.2 * h : 0; k.ball(role, h * (i ? 0.17 + r() * 0.06 : 0.26), [x + Math.cos(a) * d, y + h * (0.66 + r() * 0.16), z + Math.sin(a) * d], [1.1, 0.85, 1.1], 1, { sway: 0.02 }); }

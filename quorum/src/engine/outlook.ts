@@ -13,7 +13,7 @@ export interface Tilt { from: string; t: number; r: number; /** chance of being 
 export interface LongRange { made: number; weekly: Tilt[]; monthly: Tilt[] }
 
 const D = 864e5, iso = (ms: number) => new Date(ms).toISOString().slice(0, 10), ms = (d: string) => Date.parse(d + 'T12:00Z');
-const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)), cdf = (z: number) => 1 / (1 + Math.exp(-1.7 * z));
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
 /** Normal values for any date, sliding between the weekly entries. */
 export function normal(c: Climate, id: string, date: string): number[] {
@@ -64,9 +64,8 @@ export const mainMonth = (s: Stretch): string => month(iso((ms(s.from) + ms(s.to
 /** What sets a run of days apart from the rest of what is on the chart. */
 export function why(s: Stretch, all: Stretch[], best: Stretch): string {
   const avg = (f: (x: Stretch) => number) => all.reduce((a, x) => a + f(x), 0) / all.length, gain = s.parts.map((p, k) => p - avg((x) => x.parts[k])), hotter = s.hi > avg((x) => x.hi);
-  const good = tr(['less rain', hotter ? 'warmer afternoons' : 'milder afternoons', 'less wind', 'clearer skies'], ['menos lluvia', hotter ? 'tardes más cálidas' : 'tardes más templadas', 'menos viento', 'cielos más despejados']), bad = tr(['more rain', hotter ? 'more heat' : 'cooler afternoons', 'more wind', 'more cloud'], ['más lluvia', hotter ? 'más calor' : 'tardes más frescas', 'más viento', 'más nubes']);
-  const list = (w: string[]) => (w.length > 1 ? `${w[0]} ${tr('and', 'y')} ${w[1]}` : w[0]), pick = (sign: 1 | -1) => gain.map((g, k) => ({ g: g * sign, k })).filter((x) => x.g > 0.006).sort((a, b) => b.g - a.g).slice(0, 2).map((x) => (sign > 0 ? good : bad)[x.k]), up = pick(1), down = pick(-1);
-  if (s.i === best.i) return up.length ? tr(`Picked for ${list(up)}.`, `Se destacan por ${list(up)}.`) : tr('These months are much alike here, so go whenever suits you.', 'Estos meses se parecen mucho acá: andá cuando te quede cómodo.');
+  const bad = tr(['more rain', hotter ? 'more heat' : 'cooler afternoons', 'more wind', 'more cloud'], ['más lluvia', hotter ? 'más calor' : 'tardes más frescas', 'más viento', 'más nubes']);
+  const list = (w: string[]) => (w.length > 1 ? `${w[0]} ${tr('and', 'y')} ${w[1]}` : w[0]), pick = () => gain.map((g, k) => ({ g: -g, k })).filter((x) => x.g > 0.006).sort((a, b) => b.g - a.g).slice(0, 2).map((x) => bad[x.k]), down = pick();
   return best.score - s.score < 0.012 ? tr('Nearly as good as the best 15 days.', 'Casi tan buenos como los mejores 15 días.') : down.length ? tr(`Expect ${list(down)} than in the best 15 days.`, `Esperá ${list(down)} que en los mejores 15 días.`) : tr('A little behind the best 15 days.', 'Un poco por detrás de los mejores 15 días.');
 }
 

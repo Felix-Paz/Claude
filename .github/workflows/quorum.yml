@@ -1,9 +1,10 @@
 name: Quorum
 
-# Every hour: ask the forecasts, mark the old ones, publish the app.
+# About every hour: ask the forecasts, mark the old ones, publish the app.
+# GitHub drops many scheduled runs when it is busy, so one is offered every ten minutes and the job "due" lets through about one an hour.
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '3-59/10 * * * *'
   workflow_dispatch:
   push:
     branches: ['claude/redesign-website-unique-ZZMu3']
@@ -17,7 +18,27 @@ permissions:
   contents: read
 
 jobs:
+  due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.age.outputs.go }}
+    steps:
+      - id: age
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && last=$(gh api "repos/$GITHUB_REPOSITORY/commits/quorum-data" --jq .commit.committer.date) && then=$(date -d "$last" +%s); then
+            age=$(( ($(date +%s) - then) / 60 ))
+            echo "Last update: $age minutes ago"
+            if [ "$age" -lt 50 ]; then go=false; fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
   collect:
+    needs: due
+    if: needs.due.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

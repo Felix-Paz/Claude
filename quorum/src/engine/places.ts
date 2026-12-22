@@ -12,7 +12,7 @@ export interface Place {
   scene: SceneId;
   ski?: { base: number; mid: number; top: number };
 }
-export type SceneId = 'delta' | 'river' | 'city' | 'mountain' | 'cape' | 'beach' | 'pampa' | 'plain';
+export type SceneId = 'barrio' | 'river' | 'city' | 'mountain' | 'cape' | 'beach' | 'pampa' | 'chacra' | 'plain';
 export type StationId = 'SADF' | 'SABE' | 'SAZS' | 'SAWE' | 'SULS' | 'SAZR';
 
 export const STATIONS: Record<StationId, { lat: number; lon: number; elev: number; name: string; ghcnh: string }> = {
@@ -37,11 +37,19 @@ export const PRACTICE: Record<string, { lat: number; lon: number; elev: number; 
 
 const BA = 'America/Argentina/Buenos_Aires';
 export const PLACES: Place[] = [
-  { id: 'benavidez', name: 'Benavídez', region: 'Buenos Aires', lat: -34.41, lon: -58.69, elev: 5, tz: BA, station: 'SADF', scene: 'delta' },
+  { id: 'benavidez', name: 'Benavídez', region: 'Buenos Aires', lat: -34.41, lon: -58.69, elev: 5, tz: BA, station: 'SADF', scene: 'barrio' },
   { id: 'san-isidro', name: 'San Isidro', region: 'Buenos Aires', lat: -34.49, lon: -58.56, elev: 18, tz: BA, station: 'SADF', scene: 'river' },
   { id: 'buenos-aires', name: 'Buenos Aires', region: 'Capital', lat: -34.6, lon: -58.4, elev: 25, tz: BA, station: 'SABE', scene: 'city' },
   { id: 'catedral', name: 'Villa Catedral', region: 'Bariloche', lat: -41.17, lon: -71.44, elev: 1030, tz: 'America/Argentina/Salta', station: 'SAZS', scene: 'mountain', ski: { base: 1030, mid: 1600, top: 2100 } },
   { id: 'rio-grande', name: 'Río Grande', region: 'Tierra del Fuego', lat: -53.79, lon: -67.7, elev: 9, tz: 'America/Argentina/Ushuaia', station: 'SAWE', scene: 'cape' },
   { id: 'punta-del-este', name: 'Punta del Este', region: 'Uruguay', lat: -34.95, lon: -54.94, elev: 10, tz: 'America/Montevideo', station: 'SULS', scene: 'beach' },
   { id: 'la-pampa', name: 'La Pampa', region: 'Santa Rosa', lat: -36.62, lon: -64.29, elev: 177, tz: 'America/Argentina/San_Luis', station: 'SAZR', scene: 'pampa' },
+  // Between Chenaut and the Areco river, off Route 193. The nearest airport that reports is 65 km away.
+  { id: 'el-chaja', name: 'El Chajá', region: 'Capilla del Señor', lat: -34.21, lon: -59.27, elev: 31, tz: BA, station: 'SADF', scene: 'chacra' },
 ];
+/** What the app shipped with before it kept track of which built-in places someone has already been given. */
+export const FIRST_SEVEN = ['benavidez', 'san-isidro', 'buenos-aires', 'catedral', 'rio-grande', 'punta-del-este', 'la-pampa'];
+/** The saved list, brought up to date: built-in places take their latest details, and ones added since show up once. A place someone removed stays removed. */
+export function withNew(saved: Place[], known: string[]): Place[] {
+  if (!saved.length) return PLACES; const mine = saved.map((p) => PLACES.find((q) => q.id === p.id) ?? p); return [...mine, ...PLACES.filter((p) => !known.includes(p.id) && !mine.some((q) => q.id === p.id))];
+}

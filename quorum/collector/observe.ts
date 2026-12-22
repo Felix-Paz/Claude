@@ -1,6 +1,7 @@
 /** What really happened: airport reports for hours, reanalysis for how much rain fell. */
 import { OmDataType } from '@openmeteo/file-reader';
 import type { Report } from '../src/engine/fuse';
+import { isStorm, isWet } from '../src/data/metar';
 import { gridFrom, json, open, points, type Pt } from './lib/om';
 
 /** One hour at one airport, keyed by hours since 1970. */
@@ -8,9 +9,6 @@ export interface Seen { t: number | null; w: number | null; g: number | null; we
 export type Log = Record<string, Record<string, Seen>>;
 interface Metar { icaoId: string; obsTime: number; temp?: number | null; wspd?: number | null; wgst?: number | null; wxString?: string | null }
 
-/** Rain falling at the airport now. "VC" is in the vicinity and "RE" is recent: neither is rain here. */
-export const isWet = (wx?: string | null) => (wx ?? '').split(/\s+/).some((x) => x && !/^(VC|RE)/.test(x) && /(RA|DZ|SN|SG|GR|GS|PL|SH|UP)/.test(x));
-const isStorm = (wx?: string | null) => (wx ?? '').split(/\s+/).some((x) => /TS/.test(x) && !/^(VC|RE)/.test(x));
 export async function reports(ids: string[], hours: number, get: typeof fetch = fetch): Promise<Metar[]> {
   const r = await get(`https://aviationweather.gov/api/data/metar?ids=${ids.join(',')}&format=json&hours=${hours}`, { headers: { 'User-Agent': 'quorum-weather/1.0' }, signal: AbortSignal.timeout(20000) });
   if (r.status === 204) return []; if (!r.ok) throw new Error(`Airport reports: HTTP ${r.status}`); return r.json();
