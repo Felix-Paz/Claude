@@ -37,15 +37,20 @@ function orbAt(p: Place, h: Hour, w: number, H: number, wide: boolean): Orb | nu
   if (h.c > 88 || h.sky === 'storm' || h.sky === 'rain' || h.sky === 'heavy' || h.sky === 'fog') return null; const ms = (h.at + 1800) * 1000, s = sun(ms, p.lat, p.lon), y = (alt: number) => H * (0.475 - 0.3 * Math.min(1, Math.max(0, (alt + 2) / 52)) ** 0.8), r = wide ? Math.min(62, H * 0.07) : Math.min(38, w * 0.088), side = (az: number) => { const e = Math.sin((az * Math.PI) / 180); return w * ((wide ? 0.8 : 0.83) + e * 0.05); };
   if (s.alt > -3) return { x: side(s.az), y: y(s.alt), r, moon: null }; const m = moon(ms, p.lat, p.lon); return m.alt > 1 && m.lit > 0.03 ? { x: side(m.az), y: y(m.alt), r: r * 0.86, moon: { lit: m.lit, age: m.age } } : null;
 }
+/** Under the degree sign a sun or moon turns it into an 8. The sun moves up behind the ring and the moon well below it. The moon is too pale to share the sky with a percent sign. */
+function clear(o: Orb | null, ring: { x: number; y: number; r: number } | null, percent: boolean): Orb | null {
+  if (!o || (o.moon && percent)) return null; if (!ring || Math.hypot(o.x - ring.x, o.y - ring.y) > o.r + ring.r * 1.9) return o;
+  return o.moon ? { ...o, y: ring.y + ring.r * 1.9 + o.r } : { ...o, x: ring.x - ring.r * 0.15, y: Math.min(o.y, ring.y - ring.r * 0.95) };
+}
 /** Lit part of the moon, as seen from the south: a waxing moon is lit on the left. */
 const moonPath = (lit: number, age: number) => { const k = 1 - 2 * lit, wax = age < 180, s = wax ? 0 : 1, rx = Math.abs(k) * 50; return `M50 0A50 50 0 0 ${s} 50 100A${rx} 50 0 0 ${(k > 0) === wax ? 1 : 0} 50 0Z`; };
 
-export function bigWord(f: Forecast | null, h: Hour | null, wideOrb: boolean): string {
+export function bigWord(f: Forecast | null, h: Hour | null): string {
   const t = tab.value; if (t === 'days') return tr('Ten days', 'Diez días');
   if (t === 'ahead') { const s = shownStretch.value; return s ? cap(mainMonth(s)) : ''; }
   if (t === 'snow') { const m = slopes.value, w = winter.value; if (inSeason.value && m) return snow(m.days.slice(0, 3).reduce((s, d) => s + d.cm.mid, 0)); return w ? `${Math.round((w.expect / w.normal) * 100)}%` : ''; }
   if (!f || !h) return ''; if (t === 'rain') { const d = shownDay(f); return `${pct(d === f.days[0] ? d.pLeft : d.p)}%`; }
-  return `${tempNum(h.t)}`.replace('-', '−') + (wideOrb ? '' : '°');
+  return `${tempNum(h.t)}`.replace('-', '−') + '°';
 }
 
 const measure = (() => { let el: HTMLSpanElement | null = null; const memo = new Map<string, number>(); return (s: string) => { const hit = memo.get(s); if (hit) return hit; el ??= Object.assign(document.body.appendChild(document.createElement('span')), { className: 'big ruler' }); el.textContent = s; const w = el.getBoundingClientRect().width / 100; if (document.fonts.check('800 20px Truculenta')) memo.set(s, w); return w; }; })();
@@ -56,8 +61,12 @@ export function Poster({ height, wide }: { height: number; wide: boolean }) {
   const [w, setW] = useState(0), [fonts, setFonts] = useState(false), [ready, setReady] = useState(false);
   const p = place.value, f = forecast.value, i = peek.value ?? f?.nowIndex ?? 0, h = f?.hours[i] ?? null;
   const shift = wide ? 0 : ({ now: 0.055, rain: 0.055, days: 0.215, ahead: 0.215, snow: 0.055 } as const)[tab.value] - (p.scene === 'mountain' && (tab.value === 'days' || tab.value === 'ahead') ? 0.045 : 0), words = tab.value === 'days' || tab.value === 'ahead';
-  const theme = useMemo(() => (h ? themeAt(p, h) : themeOf(p.scene, 'day')), [h, p]), orb = h && w ? orbAt(p, h, w, height, wide) : null;
+  const theme = useMemo(() => (h ? themeAt(p, h) : themeOf(p.scene, 'day')), [h, p]);
   useEffect(() => { const o = new ResizeObserver(() => setW(box.current!.clientWidth)); o.observe(box.current!); void document.fonts.load('800 100px Truculenta').then(() => setFonts(true)); return () => o.disconnect(); }, []);
+  const word = bigWord(f, h), k = fonts && word ? measure(word) : 0, room = height * (0.485 - shift) - (wide ? 70 : words ? 62 : 74), size = k ? Math.min(room / 0.7, (0.915 * (wide ? Math.min(w, height * 0.98) : w) * (words ? (wide ? (p.scene === 'mountain' ? 0.84 : p.scene === 'city' ? 0.74 : 1) : ROOM[p.scene] ?? 1) : 1)) / k) : 0;
+  // A short word floats up until only its feet are behind the landscape.
+  const lift = Math.max(0, Math.min(room - size * 0.7, height * 0.115 + (shift > 0.1 ? height * 0.02 : 0)));
+  const ring = tab.value === 'now' && size ? { x: w / 2 + (k * size) / 2 - 0.136 * size, y: height * 0.485 - lift - 0.6 * size, r: 0.104 * size } : null, orb = h && w ? clear(orbAt(p, h, w, height, wide), ring, tab.value === 'rain') : null;
   useEffect(() => wear(theme), [theme]);
 
   // Sky: two sheets of paper, the fresh one fades in over the old one.
@@ -85,9 +94,6 @@ export function Poster({ height, wide }: { height: number; wide: boolean }) {
   // Out of sight, out of work.
   useEffect(() => { if (!ready) return; const o = new IntersectionObserver(([e]) => stage?.play(e.isIntersecting && !still.value)); o.observe(box.current!); const v = () => stage?.play(!document.hidden && !still.value); document.addEventListener('visibilitychange', v); return () => { o.disconnect(); document.removeEventListener('visibilitychange', v); }; }, [ready]);
 
-  const word = bigWord(f, h, !!orb && orb.y < height * 0.3 && tab.value === 'now'), k = fonts && word ? measure(word) : 0, room = height * (0.485 - shift) - (wide ? 70 : words ? 62 : 74), size = k ? Math.min(room / 0.7, ((orb && tab.value === 'now' && orb.y < height * 0.3 ? 0.74 : 0.915) * (wide ? Math.min(w, height * 0.98) : w) * (words ? (wide ? (p.scene === 'mountain' ? 0.84 : p.scene === 'city' ? 0.74 : 1) : ROOM[p.scene] ?? 1) : 1)) / k) : 0;
-  // A short word floats up until only its feet are behind the landscape.
-  const lift = Math.max(0, Math.min(room - size * 0.7, height * 0.115 + (shift > 0.1 ? height * 0.02 : 0)));
   return (
     <div class="poster" ref={box} style={{ height: wide ? '100%' : `${Math.round(height * (0.68 - shift))}px` }} aria-hidden>
       <div class="set" ref={set} style={{ height: `${height}px`, transform: `translateY(${-shift * height}px)` }}>

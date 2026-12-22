@@ -7,8 +7,9 @@ const Drop = ({ x, y, s = 1 }: { x: number; y: number; s?: number }) => <path tr
 const Flake = ({ x, y, r = 1.9 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill="var(--ic-cloud)" />;
 const Orb = ({ night, x, y, r }: { night: boolean; x: number; y: number; r: number }) => (night ? <path d={`M${x + r * 0.35} ${y - r * 0.94}a${r} ${r} 0 1 0 ${r * 0.6} ${r * 1.5}a${r * 0.86} ${r * 0.86} 0 0 1 ${-r * 0.6} ${-r * 1.5}Z`} fill="var(--ic-moon)" /> : <circle cx={x} cy={y} r={r} fill="var(--ic-sun)" />);
 
-export function SkyIcon({ sky, night = false, size = 34, title }: { sky: Sky; night?: boolean; size?: number; title?: string }) {
-  const body = {
+/** `maybe` hangs one drop under a dry sky, for days when rain is possible but not the likely outcome. */
+export function SkyIcon({ sky, night = false, maybe = false, size = 34, title }: { sky: Sky; night?: boolean; maybe?: boolean; size?: number; title?: string }) {
+  const body = maybe && /^(clear|few|cloudy|overcast)$/.test(sky) ? <><Orb night={night} x={32} y={12.5} r={9.5} /><Cloud dy={-1} /><Drop x={25} y={37} s={0.95} /></> : {
     clear: <Orb night={night} x={24} y={24} r={13} />,
     few: <><Orb night={night} x={27} y={20} r={12} /><Cloud dy={18} dx={3} s={0.66} /></>,
     cloudy: <><Orb night={night} x={32} y={15.5} r={9.5} /><Cloud dy={6} /></>,

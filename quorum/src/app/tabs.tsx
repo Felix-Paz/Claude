@@ -46,7 +46,7 @@ function Facts({ f, i, d }: { f: Forecast; i: number; d: Day }) {
       <div><dt>UV</dt><dd>{Math.round(h.uv)}</dd><dd class="n">{peakUv.uv >= h.uv + 1 ? tr(`Peaks at ${Math.round(peakUv.uv)} around ${when(peakUv.at, u)}`, `Máximo ${Math.round(peakUv.uv)} hacia ${when(peakUv.at, u)}`) : h.uv < 1 && h.alt < 0 ? tr('Sun is down', 'Ya no hay sol') : tr(`${uvWord(h.uv)}, easing off`, `${uvWord(h.uv)}, bajando`)}</dd></div>
       <div><dt>{tr('Humidity', 'Humedad')}</dt><dd>{Math.round(h.rh)}<small>%</small></dd><dd class="n">{damp(h.t, h.rh)}</dd></div>
       <div><dt>{dayName(f, d)}</dt><dd>{deg(d.lo)} <small>{tr('to', 'a')}</small> {deg(d.hi)}</dd><dd class="n">{climate.value?.places[f.where.id] ? usual(f, d) : dayWords(d)}</dd></div>
-      <div><dt>{tr('Cloud', 'Nubes')}</dt><dd>{Math.round(h.c / 5) * 5}<small>%</small></dd><dd class="n">{h.vis != null && h.vis < 8000 ? tr(`You can see ${sight(h.vis)}`, `Se ve a ${sight(h.vis)}`) : h.p >= 0.5 ? tr('Showers cut the view', 'La lluvia tapa la vista') : h.c >= 85 ? tr('Good view underneath', 'Buena vista por debajo') : tr('Clear to the horizon', 'Se ve hasta el horizonte')}</dd></div>
+      <div><dt>{tr('Cloud', 'Nubes')}</dt><dd>{Math.round(h.c / 5) * 5}<small>%</small></dd><dd class="n">{h.vis != null && h.vis < 8000 ? tr(`You can see ${sight(h.vis)}`, `Se ve a ${sight(h.vis)}`) : h.p >= 0.5 ? tr('Showers cut the view', 'La lluvia tapa la vista') : tr('Good visibility', 'Buena visibilidad')}</dd></div>
     </dl>
   );
 }
@@ -87,7 +87,7 @@ export function Days() {
       <ol class="days" style={heat(X)}>{ds.map((d, i) => { const on = open === d.date; return (
         <li key={d.date} class={cls(on && 'open')}>
           <button type="button" aria-expanded={on} onClick={() => set(on ? null : d.date)}>
-            <span class="nm"><b>{dayName(f, d, true)}</b><small>{dateWord(d.date, true)}</small></span><SkyIcon sky={d.sky} size={38} title={dayWords(d)} />
+            <span class="nm"><b>{dayName(f, d, true)}</b><small>{dateWord(d.date, true)}</small></span><SkyIcon sky={d.sky} maybe={d.p >= 0.275} size={38} title={dayWords(d)} />
             <span class={cls('pp', d.p < 0.12 && 'no')}>{(i ? d.p : d.pLeft) < 0.04 ? '0' : pct(i ? d.p : d.pLeft)}<small>%</small></span>
             <span class="lo">{deg(d.lo)}</span><span class="rng"><i style={{ '--l': `${X(d.lo)}%`, '--r': `${100 - X(d.hi)}%` }} /></span><span class="hi">{deg(d.hi)}</span>
           </button>
