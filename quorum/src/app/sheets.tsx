@@ -11,7 +11,7 @@ import { themeOf } from '../scene/theme';
 /** A blind that rolls down over everything. The edge moves and the words stay put, so nothing is laid out again on the way. Closes with the button or Escape. */
 const ROLL = 460, LIFT = 300;
 let shown = false; // one sheet can turn into another without the blind moving
-const lift = { close: (_then?: () => void) => {} };
+const lift = { close: (_then?: () => void) => {} }; export const putAway = () => lift.close();
 export function Sheet({ title, back, children }: { title: string; back?: () => void; children: preact.ComponentChildren }) {
   const d = useRef<HTMLDialogElement>(null), out = useRef(false), turn = useRef(shown).current, close = (then?: () => void) => { if (out.current) return; out.current = true; const x = d.current!; x.classList.add('out'); shown = false; setTimeout(() => { x.close(); sheet.value = null; then?.(); }, still.value ? 0 : LIFT); };
   lift.close = close;

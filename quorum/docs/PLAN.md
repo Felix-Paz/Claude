@@ -92,7 +92,7 @@ The curves have one or two numbers each and were fitted on those same days, so e
 
 Fitted on 19 September to 16 December 2026 and then tried on January and February 2026, which it had not seen: thunder this hour went from 0.0179 to 0.0120, the next hour from 0.0174 to 0.0136, and rain this hour from 0.0293 to 0.0259.
 
-**This minute.** The phone also reads the nearest airport's report by itself, from MET Norway's copy, whenever the shared data has none from the last 35 minutes. And when it is cloudy or rain is about, the last box on the front page asks "Look outside: is it raining?", with a yes/no switch. Yes means it is raining at the moment of the tap. Nothing is assumed about when it started. The answer counts like an airport at zero distance for four hours, beats any airport that has not reported for an hour since, and never leaves the phone. It corrects the forecast, but it does not teach the skill book: people answer when something looks off, and learning from only those moments would bend the record.
+**This minute.** The phone also reads the nearest airport's report by itself, from MET Norway's copy, whenever the shared data has none from the last 35 minutes. And when it is cloudy or rain is about, the last box on the front page asks "Look outside: is it raining?", with a yes/no switch. It does not ask when the phone knows it is in another saved place, because nobody can look out of that window. Yes means it is raining at the moment of the tap. Nothing is assumed about when it started. The answer counts like an airport at zero distance for four hours, beats any airport that has not reported for an hour since, and never leaves the phone. It corrects the forecast, but it does not teach the skill book: people answer when something looks off, and learning from only those moments would bend the record.
 
 Tried and left out:
 
@@ -167,7 +167,7 @@ The best are asked first, inside a budget that makes each allowance last its day
 
 The Ahead tab is about the selected place only, for the next three or six months: a sentence on where the weather is heading, then the months, then the weeks, with temperature, days with rain and gusts on one shared line of time.
 
-**Plan a trip.** The last box on Ahead. The person says how many days they want to go for (2 to 30) and between which dates they are free, and every run of that many days inside those dates gets a score: 42% dry days, 33% afternoons near 23 to 29°, 13% little wind, 12% clear sky. The highest wins, any other day can be touched to compare, and `src/engine/pitch.ts` writes the paragraph that argues for it: what those days are like, what they are good for at that place, and what sets them apart from the other dates. Every number in it comes from the outlook.
+**Plan a trip.** The last box on Ahead. The person says how many days they want to go for (2 to 30) and between which dates they are free. The dates come from one calendar (`src/app/dates.tsx`): touch the first day, then the last, and everything between lights up. Every run of that many days inside those dates gets a score: 42% dry days, 33% afternoons near 23 to 29°, 13% little wind, 12% clear sky. The highest wins, any other day can be touched to compare, and `src/engine/pitch.ts` writes the paragraph that argues for it: what those days are like, what they are good for at that place, and what sets them apart from the other dates. Every number in it comes from the outlook.
 
 **Opening where you are.** If the phone is within 25 km of a saved place, the app opens there. If not, it opens on the main place or the last one seen, as chosen in Settings. The position is compared on the phone and then dropped: it is never stored or sent, only which place matched and when. Refusing the permission turns the setting off, and the app does not ask again.
 
@@ -199,7 +199,11 @@ These are calculations. Nobody measures the snow for the app.
 
 **Motion.** Rain, cloud, flags, water and chairlift move because the weather does. Pulling the hours moves the sun. Tabs deal their boxes in from the side you moved to, the old number sinks behind the land, Places comes down like a blind, and the rain answer fills with water to the height of the chance. Reduced motion stops all of it.
 
-**Order.** One box, one question. Now asks them in the order they matter: will it rain, the rest of today, what it feels like outside, daylight. Days and Rain promise one week and no more. The bar at the bottom floats, gets out of the way going down the page and comes back going up.
+**Order.** One box, one question. Now asks them in the order they matter: will it rain, the rest of today, what it feels like outside, daylight. Days and Rain promise one week and no more. A day in Days only offers more on its rain when there is a real chance of it (32% or more).
+
+**Graphs of the hours.** The temperature is drawn as ground: a hill that runs from one edge of the box to the other, lit along the ridge with the same printed dots as the landscape, with the rain standing on its base. Past the hours shown it carries on with the real ones, so the line never starts or stops in mid-air. Hours on a graph read "18 hs" on a 24-hour clock, because a bare 18 looks like a date.
+
+**The bar.** The bar at the bottom floats, gets out of the way going down the page and comes back going up.
 
 **Language and units.** `src/engine/words.ts` is the one place that turns numbers and dates into text. Every sentence is written in English and Spanish side by side, so neither can fall behind. Celsius or Fahrenheit, millimetres or inches, four wind units and a 24 or 12 hour clock are chosen in Settings. The data files always stay metric.
 

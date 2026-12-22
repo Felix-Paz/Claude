@@ -23,7 +23,7 @@ describe('units', () => {
 });
 
 describe('clock', () => {
-  it('reads in 24 hours', () => { expect([clock(at(0), 0), clock(at(9, 5), 0), tick(24), when(at(0), 0), when(at(12), 0)]).toEqual(['00:00', '09:05', '00', 'midnight', 'noon']); });
+  it('reads in 24 hours', () => { expect([clock(at(0), 0), clock(at(9, 5), 0), tick(24), when(at(0), 0), when(at(12), 0)]).toEqual(['00:00', '09:05', '00\u00a0hs', 'midnight', 'noon']); });
   it('reads in 12 hours', () => { set({ clock: 12 }); expect([clock(at(0), 0), clock(at(12), 0), clock(at(13, 30), 0), tick(0), tick(12), tick(18)]).toEqual(['12 am', '12 pm', '1:30 pm', '12 am', '12 pm', '6 pm']); });
   it('gives Spanish hours their article', () => { set({ lang: 'es' }); expect([when(at(1), 0), when(at(13), 0), when(at(0), 0)]).toEqual(['la 01:00', 'las 13:00', 'la medianoche']); set({ lang: 'es', clock: 12 }); expect(when(at(13), 0)).toBe('la 1 pm'); expect(join('de el viernes a el sábado')).toBe('del viernes al sábado'); });
   it('names a run of dates', () => { expect(dates('2027-01-04', '2027-01-18')).toBe('4 to 18 January'); set({ lang: 'es' }); expect(dates('2027-01-22', '2027-02-05')).toBe('del 22 de enero al 5 de febrero'); });

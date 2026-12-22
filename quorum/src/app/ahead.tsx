@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { LONGEST, leanWord, months, overview, stretch, why, type Far, type Stretch } from '../engine/outlook';
 import { perDay, pitch } from '../engine/pitch';
 import { cap, dateWord, dates, deg, month, prefs, rain, tempNum, tr, wind, windNum, windUnit } from '../engine/words';
-import { ahead, climate, forecast, horizon, place, placeId, planned, snowOpen, still, tab, today, trip, tripPick } from './store';
+import { ahead, climate, forecast, horizon, place, placeId, planned, sheet, snowOpen, tab, today, trip, tripPick } from './store';
 import { Fold, Panel } from './panel';
 import { cls, heat } from './shared';
 import { WetDays, curve, useWidth } from './charts';
-import { Down } from './icons';
+import { Down, Month } from './icons';
 import { Waiting } from './tabs';
 
 const day = (d: string) => +d.slice(8), daysWord = (n: number) => tr(n === 1 ? 'day' : 'days', n === 1 ? 'día' : 'días');
@@ -16,15 +16,17 @@ const clampTo = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x))
 function Timeline({ days }: { days: Far[] }) {
   const [ref, W] = useWidth<HTMLDivElement>(), grab = useRef<{ x: number; moved: boolean } | null>(null), [wk, setWk] = useState<number | null>(null), n = days.length, P = W - 32, X = (i: number) => (i / n) * P, last = n / 7 - 1, s = wk == null ? null : stretch(days, Math.min(last, wk) * 7, 7);
   useEffect(() => setWk(null), [placeId.value, n]);
+  // A tap anywhere else lets the week go. A finger that scrolls the page is not a tap.
+  useEffect(() => { if (wk == null) return; let p: [number, number] | null = null; const down = (e: PointerEvent) => (p = ref.current!.contains(e.target as Node) ? null : [e.clientX, e.clientY]), up = (e: PointerEvent) => { if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 10) setWk(null); p = null; }; addEventListener('pointerdown', down, true); addEventListener('pointerup', up, true); return () => { removeEventListener('pointerdown', down, true); removeEventListener('pointerup', up, true); }; }, [wk == null]);
   const T0 = 46, T1 = 156, R0 = 192, dot = Math.min(10, P / (n / 7) - 2.5), step = dot + 2.5, R1 = R0 + 7 * step, G0 = R1 + 40, G1 = G0 + 42, H = G1 + 8;
   // Temperature: whole steps of the unit in use.
   const lo = Math.min(...days.map((d) => d.lo)), hi = Math.max(...days.map((d) => d.hi)), F = prefs().temp === 'F', t0 = lo - 1, t1 = hi + 1, Y = (t: number) => T1 - ((t - t0) / (t1 - t0)) * (T1 - T0), stepT = F ? 20 : 10, ticks = Array.from({ length: 16 }, (_, i) => (i - 4) * stepT).map((v) => ({ v, c: F ? (v - 32) / 1.8 : v })).filter((k) => k.c > t0 + 0.6 && k.c < t1 - 0.6);
   const gTop = Math.max(70, ...days.map((d) => d.g)) * 1.05, G = (g: number) => G1 - (g / gTop) * (G1 - G0);
   const band = (f: (d: Far) => number) => days.map((d, i) => [X(i + 0.5), f(d)] as [number, number]), hiLine = band((d) => Y(d.hi)), loLine = band((d) => Y(d.lo)), firsts = days.map((d, i) => ({ d, i })).filter(({ d, i }) => i === 0 || day(d.date) === 1), weeks = Array.from({ length: n / 7 }, (_, w) => days.slice(w * 7, w * 7 + 7).reduce((q, d) => q + d.wet, 0));
-  const to = (e: PointerEvent) => setWk(clampTo(Math.floor(((e.clientX - ref.current!.getBoundingClientRect().left) / P) * (last + 1)), 0, last));
+  const week = (e: PointerEvent) => clampTo(Math.floor(((e.clientX - ref.current!.getBoundingClientRect().left) / P) * (last + 1)), 0, last), to = (e: PointerEvent) => setWk(week(e));
   // A finger that only wants to scroll past must not move anything, so nothing happens until it goes sideways or lifts.
-  const down = (e: PointerEvent) => { grab.current = { x: e.clientX, moved: false }; if (e.pointerType === 'mouse') (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }, move = (e: PointerEvent) => { const g = grab.current; if (!g || (!g.moved && Math.abs(e.clientX - g.x) < 5)) return; g.moved = true; to(e); }, up = (e: PointerEvent) => { if (grab.current && !grab.current.moved) to(e); grab.current = null; };
-  const key = (e: KeyboardEvent) => { const at = wk ?? -1, k = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, PageUp: at + 4, PageDown: at - 4, Home: 0, End: last }[e.key]; if (k != null) { e.preventDefault(); setWk(clampTo(k, 0, last)); } };
+  const down = (e: PointerEvent) => { grab.current = { x: e.clientX, moved: false }; if (e.pointerType === 'mouse') (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }, move = (e: PointerEvent) => { const g = grab.current; if (!g || (!g.moved && Math.abs(e.clientX - g.x) < 5)) return; g.moved = true; to(e); }, up = (e: PointerEvent) => { if (grab.current && !grab.current.moved) setWk(week(e) === wk ? null : week(e)); grab.current = null; };
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') return setWk(null); const at = wk ?? -1, k = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, PageUp: at + 4, PageDown: at - 4, Home: 0, End: last }[e.key]; if (k != null) { e.preventDefault(); setWk(clampTo(k, 0, last)); } };
   const said = s && tr(`${deg(s.lo)} to ${deg(s.hi)}, rain on ${Math.round(s.wetDays)} ${daysWord(Math.round(s.wetDays))}, gusts ${wind(s.g)}`, `${deg(s.lo)} a ${deg(s.hi)}, lluvia ${Math.round(s.wetDays)} ${daysWord(Math.round(s.wetDays))}, ráfagas ${wind(s.g)}`), when = s && cap(dates(s.from, s.to, true));
   const x0 = s ? X(s.i) : 0, x1 = s ? X(s.i + 7) : 0, gLine = curve(band((d) => G(d.g))), lanes: [number, number][] = [[T0 - 2, T1 + 4], [R0 - 4, R1 + 4], [G0 - 4, G1 + 4]];
   const marks = <><path d={`${curve(hiLine)}L${loLine.slice().reverse().map((p) => p.map((x) => x.toFixed(1)).join(' ')).join('L')}Z`} fill="url(#heat)" />
@@ -93,10 +95,6 @@ function Step({ by, off, name }: { by: 1 | -1; off: boolean; name: string }) {
   useEffect(() => stop, []);
   return <button type="button" class="step" disabled={off} aria-label={name} onClick={go} onPointerDown={() => (t.current = window.setTimeout(run, 420))} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}><svg viewBox="0 0 20 20" width={18} height={18} aria-hidden stroke="currentColor" stroke-width={3} stroke-linecap="round"><path d={by > 0 ? 'M3 10h14M10 3v14' : 'M3 10h14'} /></svg></button>;
 }
-/** A date that opens the phone's own calendar. */
-function When({ value, min, max, name, set }: { value: string; min: string; max: string; name: string; set: (d: string | null) => void }) {
-  return <label class="when"><span>{dateWord(value, true)}</span><Down /><input type="date" value={value} min={min} max={max} aria-label={name} onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* the tap already opened it */ } }} onChange={(e) => { const v = e.currentTarget.value; set(v ? (v < min ? min : v > max ? max : v) : null); e.currentTarget.value = v || value; }} /></label>;
-}
 /** Say how long and between which dates. It finds the days with the best weather, and says why. */
 function Planner() {
   const p = planned.value; if (!p) return null; const { days, a, b, n, all, best } = p, s = all.find((x) => x.i === tripPick.value) ?? best, top = s === best, end = days.length - 1, count = n >= 8;
@@ -104,7 +102,7 @@ function Planner() {
     <Panel class="trip" title={tr('Plan a trip', 'Planeá un viaje')}>
       <div class="ask-trip">
         <p>{tr('I want to go for', 'Quiero ir')}</p><div class="long"><Step by={-1} off={n <= 2} name={tr('One day less', 'Un día menos')} /><output aria-live="polite"><b>{n}</b> {daysWord(n)}</output><Step by={1} off={n >= Math.min(LONGEST, b - a + 1)} name={tr('One day more', 'Un día más')} /></div>
-        <p>{tr('some time between', 'en algún momento entre el')}</p><div class="span"><When name={tr('First day I could go', 'Primer día que podría ir')} value={days[a].date} min={days[0].date} max={days[end - 1].date} set={(d) => (trip.value = { ...trip.value, from: d, to: d && d >= days[b].date ? null : trip.value.to })} /><span>{tr('and', 'y el')}</span><When name={tr('Last day I could be away', 'Último día que podría estar')} value={days[b].date} min={days[a + 1].date} max={days[end].date} set={(d) => (trip.value = { ...trip.value, to: d })} /></div>
+        <p>{tr('some time between', 'en algún momento entre el')}</p><button type="button" class="when" onClick={() => (sheet.value = 'dates')}><span>{tr(`${dateWord(days[a].date, true)} and ${dateWord(days[b].date, true)}`, `${dateWord(days[a].date, true)} y el ${dateWord(days[b].date, true)}`)}</span><Month /></button>
       </div>
       <div class="found-it" aria-live="polite"><p class="answer dates" key={s.i + '-' + n}>{top ? tr(`Go ${dates(s.from, s.to)}`, `Andá ${dates(s.from, s.to)}`) : cap(dates(s.from, s.to))}</p></div>
       <DaySheet p={p} s={s} />
@@ -122,16 +120,16 @@ function Planner() {
 }
 
 export function Ahead() {
-  const p = place.value, days = ahead.value, end = useRef<HTMLDivElement>(null);
+  const p = place.value, days = ahead.value;
   if (!climate.value) return <Waiting />;
   if (!days) return <div class="lead"><h1>{tr('Reading ten years of history', 'Leyendo diez años de historia')}</h1><p>{tr(`${p.name} is new here. Working out what is normal for each week of the year takes a few seconds, once.`, `${p.name} es nuevo acá. Calcular qué es normal en cada semana del año lleva unos segundos, una sola vez.`)}</p></div>;
   const o = overview(days), said = pacific();
   return (
     <>
-      <div class="lead"><h1>{o.title}</h1><p>{o.line}</p><button type="button" class="pill" onClick={() => end.current!.scrollIntoView({ behavior: still.value ? 'auto' : 'smooth', block: 'start' })}>{tr('Plan a trip', 'Planeá un viaje')}</button></div>
+      <div class="lead"><h1>{o.title}</h1><p>{o.line}</p></div>
       <Panel class="list by-month" title={tr('By month', 'Por mes')} side={<div class="seg" role="group" aria-label={tr('How far ahead', 'Hasta cuándo')}>{([13, 26] as const).map((k) => <button key={k} type="button" aria-pressed={horizon.value === k} onClick={() => (horizon.value = k)}>{k === 13 ? tr('3 months', '3 meses') : tr('6 months', '6 meses')}</button>)}</div>}>{said && <p>{said}</p>}<Months days={days} /></Panel>
       <Panel class="far" title={tr('By week', 'Por semana')}><Timeline days={days} /></Panel>
-      <div class="trip-at" ref={end}><Planner /></div>
+      <Planner />
     </>
   );
 }

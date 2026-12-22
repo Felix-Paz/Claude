@@ -53,8 +53,8 @@ export const far = (m: number) => (inch() ? (m < 1609 ? tr('under 1 mile', 'meno
 const minutes = (at: number, utc: number) => Math.round(((((at + utc) % 86400) + 86400) % 86400) / 60) % 1440, two = (x: number) => String(x).padStart(2, '0');
 export const hourOf = (at: number, utc: number) => Math.floor(minutes(at, utc) / 60);
 export const clock = (at: number, utc: number) => { const m = minutes(at, utc), h = Math.floor(m / 60); return read().clock === 24 ? `${two(h)}:${two(m % 60)}` : `${h % 12 || 12}${m % 60 ? ':' + two(m % 60) : ''} ${h < 12 ? 'am' : 'pm'}`; };
-/** Under a chart: "18", or "6 pm". */
-export const tick = (h: number) => (read().clock === 24 ? two(h % 24) : `${h % 12 || 12} ${(h % 24 < 12 ? 'am' : 'pm')}`);
+/** Under a chart: "18 hs", or "6 pm". A bare 18 reads like a date. */
+export const tick = (h: number) => (read().clock === 24 ? `${two(h % 24)}\u00a0hs` : `${h % 12 || 12} ${(h % 24 < 12 ? 'am' : 'pm')}`);
 /** In a sentence. English: "midnight", "23:00". Spanish carries its article: "la medianoche", "las 23:00". */
 export function when(at: number, utc: number): string {
   const m = minutes(at, utc); if (m === 0) return tr('midnight', 'la medianoche'); if (m === 720) return tr('noon', 'el mediodía');
