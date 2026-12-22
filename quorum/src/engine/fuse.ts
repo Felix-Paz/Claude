@@ -7,6 +7,7 @@
  * out of forecast fades instead of dropping off a cliff.
  */
 import { SkillBook, daypart, type Context, type Var } from './skill';
+import { STATIONS, type StationId } from './places';
 import { amounts, atLeast, ballot, poolRain, smear, type RainVote , type Tail } from './rain';
 import { sane } from './sane';
 import { sun, sunTimes } from './sun';
@@ -50,6 +51,12 @@ export function feelsLike(t: number, rh: number, w: number): number {
 }
 /** Clear-sky UV from sun height, thinned by cloud. Used where no source offers UV. */
 const uvFrom = (alt: number, c: number, elev: number) => (alt <= 0 ? 0 : 12.4 * Math.sin((alt * Math.PI) / 180) ** 2.3 * (1 + elev / 1e4) * (1 - 0.7 * (c / 100) ** 3));
+
+/**
+ * How much of an airport's correction still holds some kilometres away: for temperature and wind, and for rain.
+ * Fitted on 88 days of reports, 19 September to 16 December 2026, from four airports 6 to 23 km apart (docs/PLAN.md).
+ */
+export const reach = (km: number): [air: number, rain: number] => [1 / (1 + km / 9), Math.exp(-km / 60)];
 
 /** Bridges holes of up to six hours, so one missing hour never ends the forecast. */
 function mend(r: (number | null)[]) {
@@ -98,13 +105,14 @@ export function fuse(where: Where, start: number, now: number, voices: Voice[], 
     const wt = pr ? votes('amt', h, rv.map((x) => x.id), []) : [], mm = rv.reduce((a, x, i) => a + (x.mm ?? 0) * wt[i], 0), cape = avg('cape', h) ?? 0;
     hours.push({ at, lh: Math.floor(lh(h)), t: t.m, t0: t.m - 1.28 * t.sd, t1: t.m + 1.28 * t.sd, feels: 0, rh, w: Math.max(0, w), g: Math.max(w * 1.15, g), wd, c, uv: med('uv', h) ?? uvFrom(alt, c, where.elev), vis: med('vis', h), fz: med('fz', h), ridge: med('ridge', h), cape, p: pr?.p ?? 0, mm, storm: 0, snow: 0, sky: 'clear', alt });
   }
-  // What the nearest station reads right now outranks any forecast, for a few hours.
+  // What the airport reads right now corrects the next hours: fully on its own ground, less and less with time and with distance.
   if (report && hours[base] && now - report.at < 5400) {
     const e = (report.elev - where.elev) * 0.0065, dt = ok(report.t) ? clamp(report.t + e - hours[base].t, -6, 6) : 0, dw = ok(report.w) ? clamp(report.w - hours[base].w, -20, 20) : 0;
+    const st = STATIONS[where.station as StationId], km = st ? Math.hypot(st.lat - where.lat, (st.lon - where.lon) * Math.cos((where.lat * Math.PI) / 180)) * 111 : 0, [near, rain] = reach(km);
     for (let k = 0; k < 14 && hours[base + k]; k++) {
-      const f = 0.75 * Math.exp(-k / 4), x = hours[base + k]; x.t += dt * f; x.t0 += dt * f; x.t1 += dt * f; x.w = Math.max(0, x.w + dw * f); x.g = Math.max(x.g + dw * f, x.w * 1.15);
-      if (report.wet != null && k < 4) { const q = [0.92, 0.6, 0.35, 0.2][k]; x.p = report.wet ? Math.max(x.p, x.p + (1 - x.p) * q * 0.9) : x.p * (1 - 0.55 * q); if (report.wet && k === 0) x.mm = Math.max(x.mm, 0.3); }
-      if (report.storm && k < 2) x.storm = 0.8;
+      const ft = near * Math.exp(-k / 5.1), fw = 0.9 * near * Math.exp(-k / 5), x = hours[base + k]; x.t += dt * ft; x.t0 += dt * ft; x.t1 += dt * ft; x.w = Math.max(0, x.w + dw * fw); x.g = Math.max(x.g + dw * fw, x.w * 1.15);
+      if (report.wet != null && k < 4) { const q = [0.92, 0.6, 0.35, 0.2][k] * rain; x.p = report.wet ? Math.max(x.p, x.p + (1 - x.p) * q * 0.9) : x.p * (1 - 0.55 * q); if (report.wet && k === 0 && km < 15) x.mm = Math.max(x.mm, 0.3); }
+      if (report.storm && k < 2 && km < 30) x.storm = 0.8;
     }
   }
   for (const x of hours) {

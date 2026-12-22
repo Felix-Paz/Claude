@@ -65,7 +65,17 @@ There is a further correction by weather type (wet, stormy, windy, hot, cold).
 4. The chance of a millimetre or more, and of ten or more, comes from the same votes. Those votes are timid at both ends, so a fixed curve sharpens them for the first days and fades out by day six (ten millimetres) or eight (one millimetre).
 5. Amounts are combined as logarithms and shown as a range. If a few sources stand far above the rest, the app says so in a sentence and keeps the range useful.
 
-**Nowcast.** The nearest airport's latest report pulls the next hours toward what is happening, fading over about half a day.
+**Nowcast.** The nearest airport's latest report pulls the next hours toward what is happening. The pull fades over about half a day, and with distance: half of it is left 9 km from the airport for temperature and wind, and El Chajá, 68 km away, gets an eighth. Both curves were fitted on 88 days of reports (19 September to 16 December 2026). Before, the pull was the same at any distance and let go of temperature too soon:
+
+| Mean error, 1 to 8 hours ahead | No report used | Before | Now |
+| --- | --- | --- | --- |
+| Temperature, at the airport (six airports) | 1.11° | 0.99° | 0.97° |
+| Temperature, 6 to 23 km away (six pairs around Buenos Aires) | 0.97° | 0.95° | 0.91° |
+| Wind, at the airport | 4.86 km/h | 4.37 | 4.31 |
+| Wind, 6 to 23 km away | 4.90 km/h | 4.58 | 4.56 |
+| Rain, 0 to 3 hours, 6 to 23 km away (Brier) | 0.063 | 0.057 | 0.056 |
+
+The curves have one or two numbers each and were fitted on those same days, so expect a little less. With each block of eight days held out in turn, a freely fitted curve still cut the error an hour ahead at the airport from 0.71° to 0.67°, and was better in all eleven blocks. Adding the reports of the neighbouring airports was tried and did not help.
 
 ## Learning
 
@@ -135,17 +145,19 @@ The best are asked first, inside a budget that makes each allowance last its day
 
 The Ahead tab is about the selected place only, for the next three or six months. It draws temperature, days with rain and gusts on one shared line of time, and lights up the best 15 days in a row to be there. The window can be dragged to compare other dates.
 
-**The best 15 days.** Every run of 15 days gets a score: 42% dry days, 33% afternoons near 23 to 29°, 13% little wind, 12% clear sky. The highest wins, and the app says what set it apart from the rest.
+**The best 15 days.** Every run of 15 days gets a score: 42% dry days, 33% afternoons near 23 to 29°, 13% little wind, 12% clear sky. The highest wins, and `src/engine/pitch.ts` writes the paragraph that argues for it: what those days are like, what they are good for at that place, and what sets them apart from the rest of the window. Every number in it comes from the outlook.
 
-Nobody can name the weather on a day three months off. Each week shows what is normal there (ERA5, the last thirty years), moved by three things in proportion to what they have earned: the 10-day forecast where it reaches, ECMWF's six-week and seven-month models, and what past El Niño or La Niña years did at that place. The tilt fades with distance and the app says how strong it is.
+Nobody can name the weather on a day three months off. Each week shows what is normal there (ERA5, the last thirty years), moved by three things in proportion to what they have earned: the 10-day forecast where it reaches, ECMWF's six-week and seven-month models, and what past El Niño or La Niña years did at that place. The tilt fades with distance.
 
 ## Snow at Catedral
 
-This tab exists only while Villa Catedral is the selected place.
+This tab exists only while Villa Catedral is the selected place, and only from 1 March to 14 October. The long-range model reaches about seven months, so 1 March is the first day it covers the whole season, June to September.
 
 Three heights: 1030, 1600 and 2100 m. Temperature follows the reported freezing level. Wet-bulb temperature decides rain or snow, and colder snow is counted fluffier. A small snowpack model carries depth, thaw, refreezing and wind from hour to hour and names the surface: powder, heavy, wind-packed, groomed, wet, spring or icy. Wind at the ridge comes from the 850 and 700 hPa levels and drives the chance that the upper lifts close.
 
-The season outlook starts from 45 reconstructed winters, leans on winters that followed a similar Pacific, and adds the seasonal model month by month as winter comes into range. The link with the Pacific is weak at Catedral, so the app calls it a lean and not a promise.
+The season outlook starts from 46 reconstructed winters and is moved a little by the seasonal model. Once winter is under way it counts the snow that has already fallen since 1 June and adds what each of those winters still brought from that day on. Leaving out one winter at a time, the error of the season's total at mid-mountain goes from 87 cm before the start to 66 at the end of June, 44 at the end of July and 30 at the end of August.
+
+Earlier versions also leaned on winters that followed a similar Pacific. Tested the same way, that was no better than the plain normal at any lead, and its three-way odds were slightly worse than saying a third each. So it is out, and the app says that El Niño has made no real difference to the snow here.
 
 These are calculations. Nobody measures the snow for the app.
 
@@ -155,13 +167,15 @@ These are calculations. Nobody measures the snow for the app.
 
 **Constant.** The giant numeral standing behind the land, the grainy ink, dark ground under the picture, one warm accent.
 
-**Changes.** The sky, ink and light follow the hour and the weather. The land follows the place: stilt house, church, Obelisk and jacarandas, spires and chairlift, lighthouse, the Hand, windmill and caldén.
+**Changes.** The sky, ink and light follow the hour and the weather. The land follows the place: a house among trees, church, Obelisk and jacarandas, spires and chairlift, lighthouse, the Hand, windmill and caldén, and a country house with eucalyptus, horses and a chajá. The sun or the moon stands where the degree sign would be, so there is only ever one circle beside the number.
 
 **Type.** Truculenta for numbers and headlines, Archivo for reading. Both come from Omnibus-Type in Buenos Aires.
 
 **Colour.** Flat inks in three steps per surface, mixed in Lab so they stay clean, checked for contrast against every sky. Rain is always blue and gets paler as it gets heavier. Temperature keeps the same scale everywhere, so 30° looks the same in Río Grande and La Pampa.
 
-**Motion.** Rain, cloud, flags, water and chairlift move because the weather does. Pulling the hours moves the sun. Reduced motion stops all of it.
+**Motion.** Rain, cloud, flags, water and chairlift move because the weather does. Pulling the hours moves the sun. Tabs deal their boxes in from the side you moved to, the old number sinks behind the land, Places comes down like a blind, and the rain answer fills with water to the height of the chance. Reduced motion stops all of it.
+
+**Order.** One box, one question. Now asks them in the order they matter: will it rain, the rest of today, what it feels like outside, daylight. Days and Rain promise one week and no more. The bar at the bottom floats, gets out of the way going down the page and comes back going up.
 
 **Language and units.** `src/engine/words.ts` is the one place that turns numbers and dates into text. Every sentence is written in English and Spanish side by side, so neither can fall behind. Celsius or Fahrenheit, millimetres or inches, four wind units and a 24 or 12 hour clock are chosen in Settings. The data files always stay metric.
 

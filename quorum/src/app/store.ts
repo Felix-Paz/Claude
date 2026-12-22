@@ -1,10 +1,10 @@
 import { batch, computed, effect, signal } from '@preact/signals';
-import { PLACES, STATIONS, type Place } from '../engine/places';
+import { FIRST_SEVEN, PLACES, STATIONS, withNew, type Place } from '../engine/places';
 import { fuse, type Forecast, type Report, type Voice } from '../engine/fuse';
 import { SkillBook, type SkillDump } from '../engine/skill';
 import { METRIC, tr, usePrefs, type Prefs } from '../engine/words';
 import { daysAhead, stretches } from '../engine/outlook';
-import { mountain, season, type Band, type Mountain, type Pack, type Season } from '../engine/snow';
+import { mountain, season, seasonNear, type Band, type Mountain, type Pack, type Season } from '../engine/snow';
 import type { Climate, LongRange } from '../engine/outlook';
 import { voicesFromOpenMeteo, type OmResponse } from '../data/sources';
 import { forecast as askOpenMeteo, longRange, normalsFor } from '../data/openmeteo';
@@ -19,7 +19,7 @@ type Rows = Record<string, (number | null)[]>;
 const BASE = import.meta.env.BASE_URL, get = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem('quorum.' + k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } };
 const keep = (k: string, v: unknown) => { try { localStorage.setItem('quorum.' + k, JSON.stringify(v)); } catch { /* private mode or full: carry on without */ } };
 
-export const places = signal<Place[]>((() => { const s = get<Place[]>('places', []), byId = new Map(PLACES.map((p) => [p.id, p])); return s.length ? s.map((p) => byId.get(p.id) ?? p) : PLACES; })());
+export const places = signal<Place[]>(withNew(get<Place[]>('places', []), get<string[]>('known', FIRST_SEVEN))); keep('known', PLACES.map((p) => p.id));
 /** Everything on the settings page. The language starts out as the device's own. */
 export interface Settings extends Prefs { still: boolean; openTab: Exclude<Tab, 'snow'>; openPlace: 'first' | 'last' }
 export const settings = signal<Settings>({ lang: navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en', clock: 24, ...METRIC, still: false, openTab: 'now', openPlace: 'first', ...get<Partial<Settings>>('settings', {}), ...forced() });
@@ -35,8 +35,6 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)'); const reducedNow
 export const still = computed(() => settings.value.still || reducedNow.value);
 effect(() => keep('places', places.value)); effect(() => { const s = settings.value; if (!Object.keys(forced()).length) keep('settings', s); }); effect(() => keep('last', placeId.value));
 effect(() => { document.documentElement.lang = settings.value.lang; });
-/** Snow belongs to the mountain. Leaving it closes the tab. */
-effect(() => { if (tab.value === 'snow' && !place.value.ski) tab.value = 'now'; });
 
 /** Dev and screenshots can pin the clock: ?at=2026-12-21T19:10Z */
 const pin = new URLSearchParams(location.search).get('at'), off = pin ? Date.parse(pin) - Date.now() : 0;
@@ -49,7 +47,7 @@ export const busy = signal(false);
 export const book = signal<SkillBook | null>(null);
 export const climate = signal<Climate | null>(null);
 export const score = signal<Score | null>(null);
-export const pack = signal<{ at: number; packs: Record<Band, Pack>; fell: Record<Band, number> } | null>(null);
+export const pack = signal<{ at: number; packs: Record<Band, Pack>; fell: Record<Band, number>; june?: Record<Band, number> } | null>(null);
 export const far = signal<Record<string, LongRange>>({});
 
 const hourNow = computed(() => Math.floor(now.value / 900) * 900);
@@ -69,12 +67,14 @@ const blank = (): Pack => ({ swe: 0, fresh: 0, since: 999, thaw: 0, cycles: 0, b
 export const today = computed(() => new Date((now.value + (forecast.value?.where.utc ?? -10800)) * 1000).toISOString().slice(0, 10));
 /** The ski season worth talking about: this one until mid-October, then the next. */
 export const winter = computed<Season | null>(() => {
-  const c = climate.value; if (!c) return null; const d = today.value, y = +d.slice(0, 4) + (d.slice(5) >= '10-15' ? 1 : 0), last = c.nino.at(-1)![1];
-  const seas = c.nino.filter(([k]) => k === `${y - 1}-12` || k === `${y}-01` || k === `${y}-02`).map(([, v]) => v), summer = seas.length ? seas.reduce((a, b) => a + b, 0) / seas.length : last;
-  const lr = far.value[skiPlace.value.id], ms = lr?.monthly.filter((m) => ['06', '07', '08', '09'].includes(m.from.slice(5, 7)) && m.from.slice(0, 4) === String(y)) ?? [];
-  return season(c.winters.filter((w) => w.y < y), summer, y, ms.length ? { snow: ms.reduce((s, m) => s + (m.s ?? m.r - m.t * 0.16), 0) / ms.length, skill: 0.3 * Math.min(1, ms.length / 3) } : undefined);
+  const c = climate.value; if (!c) return null; const d = today.value, y = +d.slice(0, 4) + (d.slice(5) >= '10-15' ? 1 : 0), ms = far.value[skiPlace.value.id]?.monthly.filter((m) => ['06', '07', '08', '09'].includes(m.from.slice(5, 7)) && m.from.slice(0, 4) === String(y)) ?? [];
+  const k = pack.value, day = k ? (k.at * 1000 - Date.UTC(y, 5, 1, 3)) / 864e5 : 0, fell = k?.june && day >= 7 ? { cm: k.fell.mid - k.june.mid, day } : undefined;
+  return season(c.winters.filter((w) => w.y < y), y, ms.length ? { snow: ms.reduce((s, m) => s + (m.s ?? m.r - m.t * 0.16), 0) / ms.length, skill: 0.3 * Math.min(1, ms.length / 3) } : undefined, fell);
 });
 export const inSeason = computed(() => { const m = today.value.slice(5); return m >= '06-01' && m < '10-15'; });
+/** Snow belongs to the mountain, and to the months when there is something to say about it. */
+export const snowOpen = computed(() => !!place.value.ski && seasonNear(today.value));
+effect(() => { if (tab.value === 'snow' && !snowOpen.value) tab.value = 'now'; });
 
 /** The long view for this place: every day out to the horizon, and the best 15 in a row. */
 export const horizon = signal<13 | 26>(13), farPick = signal<number | null>(null);
@@ -96,19 +96,19 @@ const db = (() => { // forecasts are too big for localStorage
 })();
 const put = (id: string, n: NowFile) => { raw.value = { ...raw.value, [id]: n }; void db.set('now:' + id, n); };
 
-/** Shows whatever is at hand first, then asks for something fresher. */
-export function load(p: Place, force = false): Promise<void> {
-  const running = inflight.get(p.id); if (running) return running;
+/** Shows whatever is at hand first, then asks for something fresher. `lazy` stops at what the collector left: it is for places nobody is looking at yet. */
+export function load(p: Place, force = false, lazy = false): Promise<void> {
+  const key = p.id + (lazy ? '~' : ''), running = inflight.get(key); if (running) return running;
   const job = (async () => {
     if (!raw.value[p.id]) { const saved = await db.get<NowFile>('now:' + p.id); if (saved && clockNow() - saved.at < 5 * 86400) raw.value = { ...raw.value, [p.id]: saved }; }
     const have = raw.value[p.id], age = have ? clockNow() - have.at : Infinity; if (age < HOUR && !force) return;
     const left = p.station ? await json<NowFile>(`now/${p.id}.json`) : null; if (left && (!have || left.at > have.at)) put(p.id, left);
-    if (left && Math.abs(clockNow() - left.at) < 1.5 * HOUR && !force) return;
+    if (lazy || (left && Math.abs(clockNow() - left.at) < 1.5 * HOUR && !force)) return;
     if (pin && !force) return; // a pinned clock is for looking at saved weather
     try { const om = await askOpenMeteo(p); if (left && clockNow() - left.at < 12 * HOUR) fill(om, left.om); put(p.id, { at: clockNow(), om, voices: left && clockNow() - left.at < 12 * HOUR ? align(left, om) : [], report: left?.report ?? null }); problem.value = null; }
     catch { if (p.id === placeId.value) problem.value = raw.value[p.id] ? tr('No connection. Showing the last forecast.', 'Sin conexión. Se muestra el último pronóstico.') : tr('No connection, and nothing saved for this place yet.', 'Sin conexión, y todavía no hay nada guardado para este lugar.'); }
-  })().finally(() => inflight.delete(p.id));
-  inflight.set(p.id, job); if (p.id === placeId.value) { busy.value = true; void job.finally(() => (busy.value = false)); } return job;
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, job); if (p.id === placeId.value && !lazy) { busy.value = true; void job.finally(() => (busy.value = false)); } return job;
 }
 const gap = (from: OmResponse, to: OmResponse) => Math.round((((to.hourly.time as number[])[0] ?? 0) - ((from.hourly.time as number[])[0] ?? 0)) / 3600);
 const slide = (r: (number | null)[], d: number) => (d > 0 ? r.slice(d) : d < 0 ? [...Array<null>(-d).fill(null), ...r] : r);
@@ -132,7 +132,7 @@ export async function boot() {
   batch(() => { book.value = s ? SkillBook.load(s) : new SkillBook(); climate.value = c; pack.value = k; score.value = sc; });
   effect(() => { const p = place.value; void load(p); });
   effect(() => { if (tab.value === 'ahead') { void loadFar(place.value); void loadNormals(place.value); } if (tab.value === 'snow') void loadFar(place.value); });
-  effect(() => { if (sheet.value === 'places') for (const p of places.value) void load(p); });
+  effect(() => { if (sheet.value !== 'places') return; const l = places.value, t = setTimeout(() => l.forEach((p) => void load(p)), 560); return () => clearTimeout(t); }); // once the menu has stopped moving
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { now.value = clockNow(); void load(place.value); } });
   setInterval(() => { if (!document.hidden) void load(place.value); }, 10 * 60e3);
 }
@@ -140,10 +140,10 @@ export async function boot() {
 export function makeFirst(id: string) { const p = places.value.find((x) => x.id === id); if (p) places.value = [p, ...places.value.filter((x) => x !== p)]; }
 export function move(id: string, by: number) { const a = [...places.value], i = a.findIndex((x) => x.id === id), j = Math.max(0, Math.min(a.length - 1, i + by)); if (i < 0 || i === j) return; const [p] = a.splice(i, 1); a.splice(j, 0, p); places.value = a; }
 export function remove(id: string) { if (places.value.length < 2) return; places.value = places.value.filter((x) => x.id !== id); if (placeId.value === id) placeId.value = places.value[0].id; }
-export function add(x: { name: string; region: string; lat: number; lon: number; elev: number; tz: string }) {
+export function add(x: { name: string; region: string; lat: number; lon: number; elev: number; tz: string }): string {
   const known = PLACES.find((p) => Math.hypot(p.lat - x.lat, p.lon - x.lon) < 0.06), id = known?.id ?? `at-${x.lat}-${x.lon}`; if (!places.value.some((p) => p.id === id)) {
     // Borrow the skill book of the nearest airport within 150 km; beyond that the general record applies.
     const near = Object.entries(STATIONS).map(([k, s]) => ({ k, d: Math.hypot(s.lat - x.lat, (s.lon - x.lon) * Math.cos((x.lat * Math.PI) / 180)) * 111 })).sort((a, b) => a.d - b.d)[0];
     places.value = [...places.value, known ?? ({ id, ...x, station: near.d < 150 ? near.k : undefined, scene: x.elev > 900 ? 'mountain' : 'plain' } as unknown as Place)];
-  } placeId.value = id;
+  } return id;
 }

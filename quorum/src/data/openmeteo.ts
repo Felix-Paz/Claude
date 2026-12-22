@@ -44,7 +44,7 @@ export async function search(name: string, signal?: AbortSignal, language = 'en'
   return all.filter((x, i) => all.findIndex((y) => y.name === x.name && y.region === x.region) === i); // the same town is sometimes listed twice, and the bigger entry comes first
 }
 
-/** Ten years of daily history, boiled down to the same weekly normals the seven built-in places ship with. */
+/** Ten years of daily history, boiled down to the same weekly normals the built-in places ship with. */
 export async function normalsFor(p: Spot): Promise<number[][]> {
   const y = new Date().getUTCFullYear(), r = await fetch(`${ARCHIVE}?${q({ latitude: p.lat, longitude: p.lon, start_date: `${y - 10}-01-01`, end_date: `${y - 1}-12-31`, daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max,cloud_cover_mean', timezone: p.tz ?? 'auto' })}`); if (!r.ok) throw new Error('No history for this place yet.');
   const d = ((await r.json()) as { daily: Record<string, (number | null)[]> & { time: string[] } }).daily, rows = (d.time as unknown as string[]).map((t, i) => ({ doy: Math.floor((Date.parse(t) - Date.parse(t.slice(0, 4) + '-01-01')) / 864e5), hi: d.temperature_2m_max[i], lo: d.temperature_2m_min[i], mm: d.precipitation_sum[i] ?? 0, g: d.wind_gusts_10m_max?.[i] ?? 0, c: d.cloud_cover_mean?.[i] ?? 50 })).filter((x) => x.hi != null && x.lo != null) as { doy: number; hi: number; lo: number; mm: number; g: number; c: number }[];

@@ -2,7 +2,7 @@
 
 A weather app for one person. It asks many forecasts the same question, remembers who has been right at each place, and lets the good ones count for more.
 
-Seven places are built in: Benavídez, San Isidro, Buenos Aires, Villa Catedral, Río Grande, Punta del Este and La Pampa. Any other town can be added in the app.
+Eight places are built in: Benavídez, San Isidro, Buenos Aires, Villa Catedral, Río Grande, Punta del Este, La Pampa and El Chajá. Any other town can be added in the app.
 
 English or Spanish, metric or imperial, and a 24 or 12 hour clock are in Settings, the button at the top right.
 
@@ -49,6 +49,8 @@ npm run dev
 ```
 
 The second command fetches real weather for the app to show. `npm test` runs the checks. What the app already knows about each source comes from replaying 2.6 years of past forecasts, see Learning in `docs/PLAN.md`.
+
+To add a built-in place, put it in `src/engine/places.ts`, then add its normals with `npm run climate` and its cell in `collector/icon-cells.json`. `npm test` says if either is missing.
 
 `docs/PLAN.md` explains the maths, the sources, the quotas and the design.
 

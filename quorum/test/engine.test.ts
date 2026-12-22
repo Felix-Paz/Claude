@@ -70,3 +70,13 @@ it('sets a cloudburst that only two sources see apart from the likely range', ()
   expect(d.tail?.n).toBe(2); expect(d.mm1).toBeLessThan(20); expect(dayBrief(f, d)).toContain('small chance of far more');
 });
 it('counts a run that began this morning in today’s vote', () => { const late = voice('aicon', () => 1); late.v.p = late.v.p!.map((x, h) => (h < 9 ? null : x)); const f = cast([...IDS.map((id) => voice(id, () => 0)), late], 14); expect(f.days[0].ballots.map((b) => b.id)).toContain('aicon'); });
+
+describe('the airport report', () => {
+  const start = Date.UTC(2026, 11, 21, 3) / 1000, row = (x: number) => new Array(240).fill(x), voice = (id: string): Voice => ({ id, name: id, kind: 'physics', made: start, v: { t: row(20), p: row(0), w: row(10), g: row(20), wd: row(90), rh: row(60), c: row(40) } });
+  const at = (lat: number, report: boolean) => fuse({ id: 'x', station: 'SADF', lat, lon: -58.59, elev: 3, utc: -10800 }, start, start + 36000, ['ecmwf', 'gfs', 'icon'].map(voice), new SkillBook(), report ? { at: start + 36000, t: 24, w: 30, wet: true, elev: 3, name: 'San Fernando' } : null);
+  it('counts for less with every kilometre and every hour', () => {
+    const pull = (lat: number) => { const a = at(lat, true), b = at(lat, false); return [0, 1, 4, 13].map((k) => a.hours[a.nowIndex + k].t - b.hours[b.nowIndex + k].t); }, here = pull(-34.45), near = pull(-34.54), far = pull(-35.06);
+    expect(here[0]).toBeCloseTo(4, 5); expect(near[0]).toBeGreaterThan(1.7); expect(near[0]).toBeLessThan(2.3); expect(far[0]).toBeLessThan(0.6); for (const p of [here, near, far]) for (let i = 1; i < p.length; i++) expect(p[i]).toBeLessThan(p[i - 1]);
+  });
+  it('does not claim rain far from where it was seen', () => { const p = (lat: number) => { const f = at(lat, true); return f.hours[f.nowIndex].p; }; expect(p(-34.45)).toBeGreaterThan(0.8); expect(p(-35.06)).toBeLessThan(0.45); });
+});

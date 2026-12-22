@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Day, Forecast, Hour } from '../engine/fuse';
-import { hourWords } from '../engine/brief';
+import { hourWords, hoursLeft } from '../engine/brief';
 import { cap, clock, deg, hourOf, pct, tick, tr, weekday } from '../engine/words';
 import { peek } from './store';
 import { cls } from './shared';
@@ -14,29 +14,25 @@ export function curve(p: [number, number][]): string {
 /** Drops, rain, heavy: three depths of one blue. */
 export const depth = (mm: number, p: number) => { const x = mm / Math.max(0.2, p); return x < 0.5 ? 1 : x < 3 ? 2 : 3; };
 
-const COL = 60;
-/** Hours on a ribbon. Pulling it moves the clock, and the landscape above moves with it. */
-export function HourRibbon({ f }: { f: Forecast }) {
-  const el = useRef<HTMLDivElement>(null), n = Math.min(60, f.hours.length - f.nowIndex), hs = f.hours.slice(f.nowIndex, f.nowIndex + n), T = hs.map((h) => h.t), a = Math.min(...T), b = Math.max(...T), y = (t: number) => 108 - ((t - a) / Math.max(4, b - a)) * 30, u = f.where.utc, at = peek.value == null ? 0 : peek.value - f.nowIndex, mine = useRef(0);
-  useEffect(() => { const s = el.current!; let raf = 0; const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { const i = Math.max(0, Math.min(n - 1, Math.round(s.scrollLeft / COL))); mine.current = performance.now(); peek.value = i === 0 ? null : f.nowIndex + i; }); }; s.addEventListener('scroll', on, { passive: true }); return () => { s.removeEventListener('scroll', on); cancelAnimationFrame(raf); }; }, [f, n]);
-  useEffect(() => { if (peek.value == null && el.current && el.current.scrollLeft > COL / 2 && performance.now() - mine.current > 200) el.current.scrollTo({ left: 0, behavior: 'smooth' }); }, [peek.value]);
-  const go = (i: number) => el.current!.scrollTo({ left: i * COL, behavior: 'smooth' });
+/** The rest of the day in one look. A finger drawn along it moves the clock, and the landscape above moves with it. */
+export function HoursLeft({ f }: { f: Forecast }) {
+  const [ref, W] = useWidth<HTMLDivElement>(), grab = useRef<{ x: number; on: boolean } | null>(null), { hs } = hoursLeft(f), n = hs.length, u = f.where.utc, at = Math.min(n - 1, peek.value == null ? 0 : Math.max(0, peek.value - f.nowIndex)), h = hs[at];
+  const col = W / n, X = (i: number) => (i + 0.5) * col, T = hs.map((x) => x.t), a = Math.min(...T), b = Math.max(...T), Y = (t: number) => 92 - ((t - a) / Math.max(4, b - a)) * 32, step = Math.max(1, Math.ceil(n / Math.min(n, Math.max(1, Math.floor(W / 52))))), slots = hs.map((_, i) => i).filter((i) => i % step === 0), top = hs.reduce((m, x, i) => (x.p > hs[m].p ? i : m), 0), line = curve(hs.map((x, i) => [X(i), Y(x.t)])), wide = Math.max(col, 38), hold = (x: number, half: number) => Math.max(half, Math.min(W - half, x));
+  const go = (i: number) => { const k = Math.max(0, Math.min(n - 1, i)); peek.value = k ? f.nowIndex + k : null; }, to = (e: PointerEvent) => go(Math.floor((e.clientX - ref.current!.getBoundingClientRect().left) / col));
+  // A finger on its way down the page must not move the clock, so nothing happens until it goes sideways or lifts.
+  const move = (e: PointerEvent) => { const g = grab.current; if (!g || (!g.on && Math.abs(e.clientX - g.x) < 5)) return; g.on = true; to(e); }, up = (e: PointerEvent) => { if (grab.current && !grab.current.on) to(e); grab.current = null; };
+  const say = `${at ? clock(h.at, u) : tr('Now', 'Ahora')}, ${deg(h.t)}, ${hourWords(h)}, ${h.p < 0.05 ? tr('no rain', 'sin lluvia') : tr(`${pct(h.p)}% chance of rain`, `${pct(h.p)}% de probabilidad de lluvia`)}`;
   return (
-    <div class="ribbon" role="group" aria-label={tr('Hour by hour', 'Hora por hora')}>
-      <div class="ribbon-mark" aria-hidden />
-      <div class="ribbon-scroll" ref={el} tabIndex={0} onKeyDown={(e) => { const k = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (k) { e.preventDefault(); go(Math.max(0, Math.min(n - 1, at + k))); } }}>
-        <div class="ribbon-in" style={{ width: `calc(${n * COL}px + 100% - ${COL}px)` }}>
-          <svg class="ribbon-line" width={n * COL} height={150} aria-hidden><path d={curve(hs.map((h, i) => [i * COL + COL / 2 - 8, y(h.t)]))} fill="none" stroke="var(--accent)" stroke-width={3} stroke-linecap="round" /></svg>
-          {hs.map((h, i) => (
-            <button key={h.at} type="button" tabIndex={-1} class={cls('hr', i === at && 'on')} style={{ left: `${i * COL}px` }} onClick={() => go(i)} aria-label={`${i ? clock(h.at, u) : tr('Now', 'Ahora')}, ${deg(h.t)}, ${hourWords(h)}, ${Math.round(h.p * 100)}% ${tr('chance of rain', 'de probabilidad de lluvia')}`}>
-              <b class={cls(h.lh === 0 && 'day')}>{i === 0 ? tr('Now', 'Ahora') : h.lh === 0 ? cap(weekday(new Date((h.at + u) * 1000).toISOString(), true)) : tick(hourOf(h.at, u))}</b>
-              <SkyIcon sky={h.sky} night={h.alt < -1} size={32} />
-              <span class="t" style={{ top: `${y(h.t) + 7}px` }}>{deg(h.t)}</span>
-              <i class={`rb d${depth(h.mm, h.p)}`} style={{ height: `${h.p < 0.04 ? 0 : Math.max(3, h.p * 46)}px` }} />
-              {h.p >= 0.15 && <small style={{ bottom: `${h.p * 46 + 3}px` }}>{pct(h.p)}%</small>}
-            </button>
-          ))}
-        </div>
+    <div class="hl">
+      <p class="read" aria-hidden><b>{at ? clock(h.at, u) : tr('Now', 'Ahora')}</b><span>{deg(h.t)}, {hourWords(h).toLowerCase()}</span><em class={cls(h.p < 0.05 && 'no')}>{h.p < 0.05 ? tr('no rain', 'sin lluvia') : tr(`${pct(h.p)}% rain`, `${pct(h.p)}% lluvia`)}</em></p>
+      <div class="hl-in" ref={ref} role="slider" tabIndex={0} aria-label={tr('Hour', 'Hora')} aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={at} aria-valuetext={say} onPointerDown={(e) => { grab.current = { x: e.clientX, on: false }; if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (grab.current = null)}
+        onKeyDown={(e) => { const k = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 0, End: n - 1 }[e.key]; if (k != null) { e.preventDefault(); go(k); } }}>
+        {W > 0 && <><i class="glide" style={{ width: `${wide}px`, transform: `translateX(${hold(X(at), wide / 2) - wide / 2}px)` }} />
+          {slots.map((i, k) => <span key={hs[i].at} class="slot" style={{ transform: `translateX(${hold(X(i), 21) - 26}px)`, '--i': k }}><b class={cls(hs[i].lh === 0 && 'day')}>{i ? tick(hourOf(hs[i].at, u)) : tr('Now', 'Ahora')}</b></span>)}
+          <svg width={W} height={104} aria-hidden style={{ top: '26px' }}><path class="draw" pathLength={1} d={line} /><circle cx={X(at)} cy={Y(h.t)} r={5.5} /></svg>
+          {slots.map((i, k) => <span key={hs[i].at} class="deg" style={{ transform: `translate(${hold(X(i), 18) - 26}px, ${Y(hs[i].t) - 1}px)`, '--i': k }}>{deg(hs[i].t)}</span>)}
+          <div class="drops">{hs.map((x, i) => <i key={x.at} class={`d${depth(x.mm, x.p)}`} style={{ height: `${x.p < 0.04 ? 0 : Math.max(5, x.p * 100)}%`, '--i': i }} />)}{hs[top].p >= 0.12 && <em style={{ left: `${hold(X(top), 18)}px`, bottom: `calc(${hs[top].p * 100}% + 4px)` }}>{pct(hs[top].p)}%</em>}</div>
+          <div class="skies">{slots.map((i, k) => <span key={hs[i].at} style={{ transform: `translateX(${hold(X(i), 15) - 15}px)`, '--i': k }}><SkyIcon sky={hs[i].sky} night={hs[i].alt < -1} size={30} /></span>)}</div></>}
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-/** Climate input: ERA5 hourly reanalysis, 1981 to now, at the seven places plus index points. tsx fetch-era5.ts out var set */
+/** Climate input: ERA5 hourly reanalysis, 1981 to now, at the built-in places plus index points. tsx fetch-era5.ts out var set */
 import { writeFileSync } from 'node:fs';
 import { json, open, gridFrom, pool, type Pt } from './lib/om';
 import { OmDataType } from '@openmeteo/file-reader';

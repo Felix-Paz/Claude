@@ -77,7 +77,9 @@ PLACES.forEach((pl, k) => {
     days.push({ y, ym: dt.toISOString().slice(0, 7), doy: Math.floor((dt.getTime() - Date.UTC(y, 0, 1)) / D), hi: Math.max(...tt), lo: Math.min(...tt), mm: pp.reduce((a, b) => a + b, 0), g: gg.length ? Math.max(...gg) : NaN, c: cc.length ? mean(cc) : NaN });
   }
   // The reanalysis averages a 25 km square. Two years of thermometer readings show how the real spot differs, by season.
-  const off = pl.ski ? { hi: [0.0065 * (GROUND - pl.elev), 0, 0], lo: [0.0045 * (GROUND - pl.elev), 0, 0] } : stationOffset(pl.station, days);
+  // An airport on the river says little about open country an hour inland, so there the reanalysis stands as it is.
+  const st = STATIONS[pl.station], away = Math.hypot(st.lat - pl.lat, (st.lon - pl.lon) * Math.cos((pl.lat * Math.PI) / 180)) * 111;
+  const off = away > 40 && !pl.ski ? { hi: [0, 0, 0], lo: [0, 0, 0] } : pl.ski ? { hi: [0.0065 * (GROUND - pl.elev), 0, 0], lo: [0.0045 * (GROUND - pl.elev), 0, 0] } : stationOffset(pl.station, days);
   for (const d of days) { const a = (2 * Math.PI * d.doy) / 365.25; d.hi += off.hi[0] + off.hi[1] * Math.cos(a) + off.hi[2] * Math.sin(a); d.lo += off.lo[0] + off.lo[1] * Math.cos(a) + off.lo[2] * Math.sin(a); }
   const recent = days.filter((d) => d.y >= 1996); // thirty years: the climate you actually live in
   const weeks = Array.from({ length: 53 }, (_, w) => {
@@ -107,15 +109,16 @@ const winters = [];
 for (let y = 1981; y <= 2026; y++) {
   const a = Math.round((Date.UTC(y, 3, 1) - T0) / H), b = Math.round((Date.UTC(y, 9, 15) - T0) / H), at: Record<string, unknown> = {};
   for (const [name, z] of Object.entries(ski)) {
-    let swe = 0, cm = 0, h24: number[] = [], powder = 0, first = '', last = '', deep = 0; const jun = Math.round((Date.UTC(y, 5, 1) - T0) / H), oct = Math.round((Date.UTC(y, 9, 1) - T0) / H); const curve: number[] = [];
+    let swe = 0, cm = 0, h24: number[] = [], powder = 0, first = '', last = '', deep = 0; const jun = Math.round((Date.UTC(y, 5, 1) - T0) / H), oct = Math.round((Date.UTC(y, 9, 1) - T0) / H); const curve: number[] = [], fall: number[] = [];
     for (let i = a; i < b; i++) {
       const tz = T[i] - 6.2 * (z - GROUND) / 1000, s = P[i] * snowShare(tz), fresh = s * snowRatio(tz) / 10;
       swe = Math.max(0, swe + s - Math.max(0, tz) * 0.115); // about 2.8 mm of melt per degree-day
       if (i >= jun && i < oct) cm += fresh;
       h24.push(fresh); if (h24.length > 24) h24.shift();
+      if (i >= jun && i < oct && (i - jun) % 168 === 167) fall.push(Math.round(cm)); // snow fallen since 1 June, week by week
       if ((i - a) % 24 === 23) { const f = h24.reduce((x, v) => x + v, 0); if (f >= 15 && i >= jun && i < oct) powder++; const day = new Date(T0 + i * H).toISOString().slice(5, 10); if (swe >= 120) { deep++; first ||= day; last = day; } curve.push(Math.round(swe)); }
     }
-    at[name] = { cm: Math.round(cm), powder, deep, first, last, peak: Math.max(...curve), curve: curve.filter((_, i) => i % 7 === 0) };
+    at[name] = { cm: Math.round(cm), powder, deep, first, last, peak: Math.max(...curve), curve: curve.filter((_, i) => i % 7 === 0), ...(name === 'mid' ? { fall } : {}) };
   }
   const win = [5, 6, 7, 8].map((m) => `${y}-0${m + 1}`), hold = (() => { let n = 0; for (let i = a + 61 * 24; i < b - 14 * 24; i += 24) if (Math.max(...G.subarray(i + 12, i + 21)) >= 70) n++; return n; })();
   winters.push({ y, nino: r2(mean(win.map((k) => nino[k]))), summer: r2(mean([`${y - 1}-12`, `${y}-01`, `${y}-02`].map((k) => nino[k]).filter((v) => v !== undefined))), sam: r2(mean(win.map((k) => sam[k]))), t: r2(mean(Array.from(T.subarray(a + 61 * 24, b - 14 * 24)))), hold, at });

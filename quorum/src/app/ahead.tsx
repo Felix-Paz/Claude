@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { leanWord, stretch, why, type Far, type Stretch } from '../engine/outlook';
+import { pitch } from '../engine/pitch';
 import { cap, dates, deg, month, prefs, rain, tempNum, tr, windNum, windUnit } from '../engine/words';
-import { ahead, climate, farPick, horizon, place, placeId, shownStretch, tab, today } from './store';
+import { ahead, climate, farPick, forecast, horizon, place, placeId, shownStretch, snowOpen, tab, today } from './store';
+import { Fold, Panel } from './panel';
 import { cls, heat } from './shared';
 import { WetDays, curve, useWidth } from './charts';
 import { Down } from './icons';
@@ -53,7 +55,7 @@ function Months({ a }: { a: View }) {
     <ol class="months" style={heat(X)}>{ms.map((m) => { const on = open === m.from, part = m.n < 28, l = leanWord(m.dt, m.dr); return (
       <li key={m.from} class={cls(on && 'open')}>
         <button type="button" aria-expanded={on} onClick={() => set(on ? null : m.from)}><b>{cap(month(m.from))}{part && <small> {day(m.from)}{tr(' to ', ' al ')}{day(m.to)}</small>}</b>{bar(m)}<Down /><span class="sum">{tr(`${Math.round(m.wetDays)} days with rain, ${rain(m.mm)}, gusts ${windNum(m.g)} ${windUnit()}`, `${Math.round(m.wetDays)} días con lluvia, ${rain(m.mm)}, ráfagas de ${windNum(m.g)} ${windUnit()}`)}</span></button>
-        {on && <div class="more">{l && <p>{cap(l)}.</p>}<ul class="wks">{weeks.filter((w) => w.from >= m.from && w.from <= m.to).map((w) => <li key={w.from}><span>{day(w.from)}{tr(' to ', ' al ')}{day(w.to)}</span><WetDays n={7} wet={w.wetDays} />{bar(w)}</li>)}</ul></div>}
+        <Fold open={on}>{() => <div class="more">{l && <p>{cap(l)}.</p>}<ul class="wks">{weeks.filter((w) => w.from >= m.from && w.from <= m.to).map((w) => <li key={w.from}><span>{day(w.from)}{tr(' to ', ' al ')}{day(w.to)}</span><WetDays n={7} wet={w.wetDays} />{bar(w)}</li>)}</ul></div>}</Fold>
       </li>); })}</ol>
   );
 }
@@ -70,29 +72,26 @@ function pacific(): string | null {
 }
 
 export function Ahead() {
-  const p = place.value, a = ahead.value, s = shownStretch.value, lead = useRef<HTMLDivElement>(null), tall = useRef(0);
+  const p = place.value, a = ahead.value, s = shownStretch.value, box = useRef<HTMLDivElement>(null), tall = useRef(0);
   // The words above must not change height while the window is being pulled, or it would slide from under the finger.
-  useLayoutEffect(() => { if (farPick.value == null) tall.current = lead.current?.offsetHeight ?? 0; });
+  useLayoutEffect(() => { if (farPick.value == null) tall.current = box.current?.offsetHeight ?? 0; });
   if (!climate.value) return <Waiting />;
   if (!a || !s) return <div class="lead"><h1>{tr('Reading ten years of history', 'Leyendo diez años de historia')}</h1><p>{tr(`${p.name} is new here. Working out what is normal for each week of the year takes a few seconds, once.`, `${p.name} es nuevo acá. Calcular qué es normal en cada semana del año lleva unos segundos, una sola vez.`)}</p></div>;
-  const best = s.i === a.best.i, span = horizon.value === 13 ? tr('three months', 'tres meses') : tr('six months', 'seis meses'), when = dates(s.from, s.to), said = pacific(), added = !p.station;
+  const best = s.i === a.best.i, said = pacific();
   return (
     <>
-      <div class="lead" ref={lead} style={{ minHeight: best ? undefined : `${tall.current}px` }}><h1>{best ? tr(`${when} looks best`, `Lo mejor, ${when}`) : cap(dates(s.from, s.to, true))}</h1><p>{best ? `${tr(`The best 15 days in a row to be in ${p.name} over the next ${span}.`, `Los mejores 15 días seguidos para estar en ${p.name} en los próximos ${span}.`)} ` : ''}{why(s, a.all, a.best)}{best ? '' : tr(` Those are ${dates(a.best.from, a.best.to)}.`, ` Son ${dates(a.best.from, a.best.to)}.`)}</p></div>
-      <dl class="trio">
-        <div><dt>{tr('Rain', 'Lluvia')}</dt><dd>{Math.round(s.wetDays)}<small> {tr(`of ${s.n} days`, `de ${s.n} días`)}</small></dd><dd class="n">{tr(`about ${rain(s.mm)}`, `unos ${rain(s.mm)}`)}</dd></div>
-        <div><dt>{tr('Afternoons', 'Tardes')}</dt><dd>{tempNum(s.hi)}°</dd><dd class="n">{tr(`nights near ${deg(s.lo)}`, `noches de ${deg(s.lo)}`)}</dd></div>
-        <div><dt>{tr('Gusts', 'Ráfagas')}</dt><dd>{windNum(s.g)}<small> {windUnit()}</small></dd><dd class="n">{tr('typical', 'lo habitual')}</dd></div>
-      </dl>
-      <section class="far">
-        <Timeline a={a} s={s} />
-        <div class="under">{best ? <span class="fine">{tr('Pull the window to try other dates.', 'Deslizá la ventana para probar otras fechas.')}</span> : <button type="button" class="pill" onClick={() => (farPick.value = null)}>{tr('Back to the best', 'Volver a los mejores')}</button>}
-          <div class="seg" role="group" aria-label={tr('How far ahead', 'Hasta cuándo')}>{([13, 26] as const).map((k) => <button key={k} type="button" aria-pressed={horizon.value === k} onClick={() => (horizon.value = k)}>{k === 13 ? tr('3 months', '3 meses') : tr('6 months', '6 meses')}</button>)}</div></div>
-      </section>
-      <section><h2>{tr('Month by month', 'Mes a mes')}</h2><Months a={a} /></section>
-      <section class="alt"><h2>{tr('How far to trust this', 'Cuánto confiar en esto')}</h2>
-        <p>{tr(`The first ten days are a real forecast. After that, this is what each week usually brings here, going by the last ${added ? 'ten' : 'thirty'} years.`, `Los primeros diez días son un pronóstico de verdad. Después, es lo que suele traer cada semana acá, según los últimos ${added ? 'diez' : 'treinta'} años.`)}{said && ` ${said}`}</p>
-        <p>{tr('“Best” means dry first, then warm, then calm.', '“Mejor” es primero seco, después templado y después calmo.')}{p.ski ? tr(' For skiing, look at Snow.', ' Para esquiar, mirá Nieve.') : ''}</p>{p.ski && <button type="button" class="pill" onClick={() => (tab.value = 'snow')}>{tr('Open Snow', 'Abrir Nieve')}</button>}</section>
+      <div class="lead"><h1>{best ? tr(`Go ${dates(s.from, s.to)}`, `Andá ${dates(s.from, s.to)}`) : cap(dates(s.from, s.to, true))}</h1></div>
+      <Panel class="pitch" title={best ? tr('Why these 15 days', 'Por qué estos 15 días') : tr('Next to the best 15 days', 'Al lado de los mejores 15 días')} side={best ? undefined : <button type="button" class="pill mini-pill" onClick={() => (farPick.value = null)}>{tr('The best', 'Los mejores')}</button>}>
+        <div ref={box} style={{ minHeight: best ? undefined : `${tall.current}px` }}><p>{best ? pitch(p, forecast.value?.where.utc ?? -10800, a.days, a.all, s) : `${why(s, a.all, a.best)} ${tr(`Those are ${dates(a.best.from, a.best.to)}.`, `Son ${dates(a.best.from, a.best.to)}.`)}`}</p></div>
+        <dl class="trio">
+          <div><dt>{tr('Rain', 'Lluvia')}</dt><dd>{Math.round(s.wetDays)}<small> {tr(`of ${s.n} days`, `de ${s.n} días`)}</small></dd><dd class="n">{tr(`about ${rain(s.mm)}`, `unos ${rain(s.mm)}`)}</dd></div>
+          <div><dt>{tr('Afternoons', 'Tardes')}</dt><dd>{tempNum(s.hi)}°</dd><dd class="n">{tr(`nights ${deg(s.lo)}`, `noches ${deg(s.lo)}`)}</dd></div>
+          <div><dt>{tr('Gusts', 'Ráfagas')}</dt><dd>{windNum(s.g)}</dd><dd class="n">{windUnit()}</dd></div>
+        </dl>
+        {snowOpen.value && <button type="button" class="pill" onClick={() => (tab.value = 'snow')}>{tr('Going to ski? Open Snow', '¿Vas a esquiar? Abrí Nieve')}</button>}
+      </Panel>
+      <Panel class="far" title={tr('Try other dates', 'Probá otras fechas')} side={<div class="seg" role="group" aria-label={tr('How far ahead', 'Hasta cuándo')}>{([13, 26] as const).map((k) => <button key={k} type="button" aria-pressed={horizon.value === k} onClick={() => (horizon.value = k)}>{k === 13 ? tr('3 months', '3 meses') : tr('6 months', '6 meses')}</button>)}</div>}><Timeline a={a} s={s} /></Panel>
+      <Panel class="list" title={tr('Month by month', 'Mes a mes')}>{said && <p>{said}</p>}<Months a={a} /></Panel>
     </>
   );
 }

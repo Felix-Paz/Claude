@@ -96,12 +96,15 @@ export class Stage {
   }
   kick() { if (!this.raf) { this.last = performance.now(); this.raf = requestAnimationFrame(this.frame); } }
   play(on: boolean) { this.live = on; if (on) this.kick(); }
-  /** A small still of any place, for the places menu. */
+  /** Mid-change: not the moment to borrow the set for a still. */
+  get moving() { return !!this.swap; }
+  /** A small still of any place, for the places menu. Drawn off screen, so the landscape on show never blinks. */
   portrait(id: SceneId, theme: Theme, air: Air, w: number, h: number): HTMLCanvasElement {
-    const was = { place: this.place, theme: this.theme, air: this.air, W: this.W, H: this.H, crop: this.crop, dpr: this.renderer.getPixelRatio() }; this.setPlace(id); this.setTheme(theme, true); this.setAir(air); this.resize(w, h, 2, 1);
-    const c = this.cam; c.aspect = w / h; c.fov = 20; c.clearViewOffset(); c.position.set(1.4, 1.9, 24.5); c.lookAt(1.4, 3.5, 0); c.updateProjectionMatrix(); press.uCut.value.set(-1, -0.9); this.drift(0); this.built?.tick?.(this.t, 0.2, 0); this.renderer.render(this.scene, c);
-    const o = document.createElement('canvas'); o.width = this.canvas.width; o.height = this.canvas.height; o.getContext('2d')!.drawImage(this.canvas, 0, 0);
-    if (was.place && was.theme) { this.setPlace(was.place); this.setTheme(was.theme, true); this.setAir(was.air); } this.resize(was.W, was.H, was.dpr, was.crop); return o;
+    const was = { place: this.place, theme: this.theme, air: this.air, px: press.uPx.value, uh: press.uH.value, y0: press.uY0.value, cut: press.uCut.value.clone() }, W = w * 2, H = h * 2, r = this.renderer; this.setPlace(id); this.setTheme(theme, true); this.setAir(air); press.uPx.value = 2.3; press.uH.value = H; press.uY0.value = 0;
+    const c = this.cam; c.aspect = w / h; c.fov = 20; c.clearViewOffset(); c.position.set(1.4, 1.9, 24.5); c.lookAt(1.4, 3.5, 0); c.updateProjectionMatrix(); press.uCut.value.set(-1, -0.9); this.drift(0); this.built?.tick?.(this.t, 0.2, 0);
+    const t = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), px = new Uint8Array(W * H * 4); r.setRenderTarget(t); r.clear(); r.render(this.scene, c); r.readRenderTargetPixels(t, 0, 0, W, H, px); r.setRenderTarget(null); t.dispose();
+    const o = document.createElement('canvas'); o.width = W; o.height = H; const g = o.getContext('2d')!, im = g.createImageData(W, H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = ((H - 1 - y) * W + x) * 4, b = (y * W + x) * 4, k = px[a + 3] / 255 || 1; for (let q = 0; q < 3; q++) im.data[b + q] = px[a + q] / k; im.data[b + 3] = px[a + 3]; } g.putImageData(im, 0, 0);
+    if (was.place && was.theme) { this.setPlace(was.place); this.setTheme(was.theme, true); this.setAir(was.air); } press.uPx.value = was.px; press.uH.value = was.uh; press.uY0.value = was.y0; press.uCut.value.copy(was.cut); return o;
   }
   dispose() { cancelAnimationFrame(this.raf); this.renderer.dispose(); }
 }
