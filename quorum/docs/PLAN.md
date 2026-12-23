@@ -197,6 +197,10 @@ These are calculations. Nobody measures the snow for the app.
 
 **Colour.** Flat inks in three steps per surface, mixed in Lab so they stay clean, checked for contrast against every sky. Rain is always blue and gets paler as it gets heavier. Temperature keeps the same scale everywhere, so 30° looks the same in Río Grande and La Pampa.
 
+**Grain.** Dots mark where the light turns: round a tree or a cloud, along the edge of a shadow, and where the picture meets the page. A wall, a roof or anything wholly in shadow has one brightness and takes one flat ink. Under cloud the shade is paler, because the light comes from everywhere. The front of a house always catches some light. The dots are spaced evenly, since plain noise clumps and looks like dirt.
+
+**Behind the clock.** iOS blurs the top of an app on the home screen and tints it with the page's background colour, and an app cannot turn that off. So the page is the colour of the sky while the landscape is on screen and the dark ground after that, and the place's name starts below the blur.
+
 **Motion.** Rain, cloud, flags, water and chairlift move because the weather does. Pulling the hours moves the sun. Tabs deal their boxes in from the side you moved to, the old number sinks behind the land, Places comes down like a blind, and the rain answer fills with water to the height of the chance. Reduced motion stops all of it.
 
 **Order.** One box, one question. Now asks them in the order they matter: will it rain, the rest of today, what it feels like outside, daylight. Days and Rain promise one week and no more. A day in Days only offers more on its rain when there is a real chance of it (32% or more).

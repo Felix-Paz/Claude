@@ -41,6 +41,7 @@ const LIGHT = {
   fog: { sky: ['#aeb8b4', '#cbd0c6', '#e6e2d3'], num: '#34474b', disc: '#f6f0e0', cloud: ['#eeebe0', '#d3d5cc', '#aab3b0'], hi: ['#dcdbd0', 0.45], lo: ['#7f8e90', 0.5], dim: 0, ground: ['#2b3b41', 0.5], rain: '#ffffff', accent: '#ff7a4c' },
 } satisfies Record<string, Light>;
 export type LightId = keyof typeof LIGHT;
+const VEIL: Partial<Record<LightId, number>> = { overcast: 0.42, rain: 0.3, snow: 0.3, cloudy: 0.24, storm: 0.14, nightcloud: 0.14 };
 export const LIGHTS = Object.keys(LIGHT) as LightId[];
 
 export interface Theme {
@@ -69,6 +70,8 @@ export function themeOf(scene: SceneId, id: LightId): Theme {
   const ramps = Object.fromEntries((Object.keys(K).filter((k) => k !== 'ground') as (keyof Inks)[]).map((k) => { const r = K[k] as [string, string, string]; return [k, [push(r[0], L.hi), push(r[1], [L.hi[0], (L.hi[1] + L.lo[1]) / 2.6]), push(r[2], L.lo)]]; })) as unknown as Record<Role, Ramp>;
   ramps.cloud = L.cloud.map(hex) as Ramp;
   ramps.snow = (id.startsWith('night') ? ['#cfe0f5', '#7d9fd0', '#3a5596'] : id === 'dusk' ? ['#ffe0c8', '#f09aa0', '#8a5aa0'] : id === 'gold' || id === 'dawn' ? ['#fff4dc', '#f3c3b4', '#8f8fce'] : id === 'storm' ? ['#e9efcf', '#9fc0a0', '#4b7f78'] : ['#ffffff', '#d3e0f5', '#8fa3d6']).map(hex) as Ramp;
+  // Under cloud the light comes from everywhere, so shade is only a little darker than the rest.
+  const veil = VEIL[id] ?? 0; if (veil) for (const r of Object.keys(ramps) as Role[]) ramps[r] = [ramps[r][0], ramps[r][1], mix(ramps[r][2], ramps[r][1], veil)];
   // Mixing two strong inks can cancel to mud. Give the result back some colour before using it as a page.
   const vivid = (c: RGB, least: number): RGB => { const l = lab(c), C = Math.hypot(l[1], l[2]) || 1e-6, k = Math.max(1, least / C); return unlab([l[0], l[1] * k, l[2] * k]); };
   const ground = until(vivid(mix(hex(K.ground), hex(L.ground[0]), L.ground[1]), id === 'fog' || id === 'overcast' ? 0.045 : 0.062), paper, 11), step = (d: number) => { const l = lab(ground); return unlab([l[0] + d, l[1] * 1.12, l[2] * 1.12]); };

@@ -29,10 +29,10 @@ function useFrame() {
   const read = () => ({ w: innerWidth, h: innerHeight, wide: matchMedia(WIDE).matches }), [s, set] = useState(read);
   useEffect(() => { const on = () => set((p) => { const n = read(); return n.w === p.w && Math.abs(n.h - p.h) < 140 && !n.wide ? p : n; }); addEventListener('resize', on); return () => removeEventListener('resize', on); }, []); return s;
 }
-/** How tall the strip for the clock and the camera is. Only an app on the home screen has one, and it can arrive late or change with a turn of the phone. */
+/** How tall the strip for the clock and the camera is, with the blur iOS hangs under it (--safe in the styles). Only an app on the home screen has one, and it can arrive late or change with a turn of the phone. */
 function useSafe() {
   const [top, set] = useState(0);
-  useLayoutEffect(() => { const el = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'safe' })), read = () => set(el.offsetHeight), o = new ResizeObserver(read); read(); o.observe(el); return () => { o.disconnect(); el.remove(); }; }, []); return top;
+  useLayoutEffect(() => { const el = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'safe' })), read = () => set(Math.round(el.offsetHeight * 1.17)), o = new ResizeObserver(read); read(); o.observe(el); return () => { o.disconnect(); el.remove(); }; }, []); return top;
 }
 /** The island ducks out of the way while the page is being read downwards, and is back with the first move up. */
 function useDuck() {
