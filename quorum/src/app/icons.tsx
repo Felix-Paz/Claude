@@ -35,6 +35,7 @@ export const NavIcon = {
 };
 export const Gear = () => <svg viewBox="0 0 28 28" width={24} height={24} aria-hidden fill="currentColor"><rect x={3} y={6} width={22} height={2.6} rx={1.3} /><circle cx={18.5} cy={7.3} r={4} /><rect x={3} y={19} width={22} height={2.6} rx={1.3} /><circle cx={9.5} cy={20.3} r={4} /></svg>;
 export const Down = () => <svg viewBox="0 0 12 8" width={13} height={9} aria-hidden fill="none" stroke="currentColor" stroke-width={2.4} stroke-linecap="round" stroke-linejoin="round"><path d="m1.5 1.5 4.5 4.6 4.5-4.6" /></svg>;
+export const Month = () => <svg viewBox="0 0 22 22" width={21} height={21} aria-hidden fill="currentColor"><path d="M4.6 3h12.8A2.6 2.6 0 0 1 20 5.6V7H2V5.6A2.6 2.6 0 0 1 4.6 3Z" /><path d="M2 9h18v7.4a2.6 2.6 0 0 1-2.6 2.6H4.6A2.6 2.6 0 0 1 2 16.4Z" opacity={0.5} /><rect x={5.4} y={0.8} width={2.6} height={4.4} rx={1.3} /><rect x={14} y={0.8} width={2.6} height={4.4} rx={1.3} /></svg>;
 export const Cross = () => <svg viewBox="0 0 20 20" width={20} height={20} aria-hidden fill="none" stroke="currentColor" stroke-width={2.8} stroke-linecap="round"><path d="m3.5 3.5 13 13m0-13-13 13" /></svg>;
 /** Wind vane. The arrow flies with the wind. */
 export const Vane = ({ from, size = 30 }: { from: number; size?: number }) => <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden style={{ transform: `rotate(${from + 180}deg)`, transition: 'transform .5s cubic-bezier(.3,1.4,.5,1)' }}><path d="M16 2.5 23 14h-4.6v7.2l4.3 3.6v4.7L16 25.4l-6.7 4.1v-4.7l4.3-3.6V14H9Z" fill="currentColor" /></svg>;

@@ -13,7 +13,7 @@ import { hear } from '../data/metar';
 import type { Lightning } from '../engine/storms';
 
 export type Tab = 'now' | 'days' | 'rain' | 'ahead' | 'snow';
-export type Sheet = null | 'places' | 'settings' | 'about';
+export type Sheet = null | 'places' | 'settings' | 'about' | 'dates';
 /** What the collector leaves behind for each place: raw model runs, the sources that need keys, and the airport's last report. */
 export interface NowFile { at: number; om: OmResponse; voices: Voice[]; report: Report | null }
 export interface Score { from: string; to: string; stations: number; t: Rows; hi: Rows; wind: Rows; rain: Rows; hit: Rows; mm: Rows; rel: number[][] }

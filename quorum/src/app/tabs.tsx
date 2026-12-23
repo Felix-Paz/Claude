@@ -3,7 +3,7 @@ import { WEEK, airLeft, dayBrief, dayWords, boltWords, headline, hoursLeft, next
 import type { Day, Forecast, Hour } from '../engine/fuse';
 import { sun } from '../engine/sun';
 import { amount, cap, clock, compass, dateWord, deg, far as sight, gusts, pct, rain, tr, weekday, when, wind, windNum, windUnit } from '../engine/words';
-import { dayPick, forecast, now, peek, place, placeId, problem, tab, tell, told } from './store';
+import { dayPick, forecast, here, now, peek, place, placeId, problem, tab, tell, told } from './store';
 import { SCOPE } from '../engine/storms';
 import { cls, dayName, heat, shownDay } from './shared';
 import { DayCurve, DepthKey, Gauge, HoursLeft, RainHours } from './charts';
@@ -40,12 +40,12 @@ function Bolts({ f }: { f: Forecast }) {
 }
 /** Someone at the window beats every model for the next few hours. A yes means it is raining at this moment: when it began is not asked, and nothing is assumed about it. */
 function Ask({ f }: { f: Forecast }) {
-  const id = place.value.id, h = f.hours[f.nowIndex], t = told.value[id], fresh = t && now.value - t.at < 2 * 3600, about = h.c >= 60 || Math.max(...f.hours.slice(f.nowIndex, f.nowIndex + 3).map((x) => x.p)) >= 0.08; if (!fresh && !about) return null; // under a clear sky there is nothing to ask
+  const id = place.value.id, h = f.hours[f.nowIndex], t = told.value[id], fresh = t && now.value - t.at < 2 * 3600, away = !!here.value && here.value !== id, about = h.c >= 60 || Math.max(...f.hours.slice(f.nowIndex, f.nowIndex + 3).map((x) => x.p)) >= 0.08; if (!fresh && (!about || away)) return null; // under a clear sky there is nothing to ask, and nobody can look out of a window in another town
   const snow = /snow|sleet/.test(h.sky), at = t ? clock(t.at, f.where.utc) : '', since = `${/^0?1:/.test(at) || at.startsWith('1 ') ? 'a la' : 'a las'} ${at}`, q = snow ? tr('Look outside: is it snowing?', 'Mirá afuera: ¿está nevando?') : tr('Look outside: is it raining?', 'Mirá afuera: ¿está lloviendo?');
   return (
     <Panel class="ask"><h2>{q}</h2>
       <div class="seg yes-no" role="group" aria-label={q}>{[true, false].map((v) => <button key={String(v)} type="button" aria-pressed={!!fresh && t.wet === v} onClick={() => tell(id, v)}>{v ? tr('Yes', 'Sí') : 'No'}</button>)}</div>
-      <p class="fine" aria-live="polite">{fresh ? <>{tr(`You said so at ${at}, and the next hours count on it.`, `Lo dijiste ${since}, y las próximas horas lo tienen en cuenta.`)} <button type="button" class="undo" onClick={() => tell(id, null)}>{tr('Undo', 'Deshacer')}</button></> : tr(`If you are in ${place.value.name}, your answer corrects the next few hours.`, `Si estás en ${place.value.name}, tu respuesta corrige las próximas horas.`)}</p>
+      {fresh && <p class="fine" aria-live="polite">{tr(`You said so at ${at}`, `Lo dijiste ${since}`)}<button type="button" class="undo" onClick={() => tell(id, null)}>{tr('Undo', 'Deshacer')}</button></p>}
     </Panel>
   );
 }
@@ -123,7 +123,7 @@ export function Days() {
             <span class={cls('pp', d.p < 0.12 && 'no')}>{(i ? d.p : d.pLeft) < 0.04 ? '0' : pct(i ? d.p : d.pLeft)}<small>%</small></span>
             <span class="lo">{deg(d.lo)}</span><span class="rng"><i style={{ '--l': `${X(d.lo)}%`, '--r': `${100 - X(d.hi)}%` }} /></span><span class="hi">{deg(d.hi)}</span>
           </button>
-          <Fold open={on}>{() => <div class="more"><p>{dayBrief(f, d)}</p><DayCurve f={f} d={d} /><dl class="mini"><div><dt>{tr('Feels like', 'Sensación')}</dt><dd>{tr('Up to', 'Hasta')} {deg(Math.max(...f.hours.slice(...d.hours).map((h) => h.feels)))}</dd></div><div><dt>{tr('Gusts', 'Ráfagas')}</dt><dd>{wind(d.g)}</dd></div><div><dt>UV</dt><dd>{Math.round(d.uv)}, {uvWord(d.uv).toLowerCase()}</dd></div><div><dt>{tr('Sun', 'Sol')}</dt><dd>{d.rise && d.set ? `${clock(d.rise, f.where.utc)} ${tr('to', 'a')} ${clock(d.set, f.where.utc)}` : ''}</dd></div></dl><button type="button" class="pill" onClick={() => { dayPick.value = i ? d.date : null; tab.value = 'rain'; }}>{i ? tr(`${weekday(d.date)}’s rain, hour by hour`, `La lluvia del ${weekday(d.date)}, hora por hora`) : tr('Today’s rain, hour by hour', 'La lluvia de hoy, hora por hora')}</button></div>}</Fold>
+          <Fold open={on}>{() => <div class="more"><p>{dayBrief(f, d)}</p><DayCurve f={f} d={d} /><dl class="mini"><div><dt>{tr('Feels like', 'Sensación')}</dt><dd>{tr('Up to', 'Hasta')} {deg(Math.max(...f.hours.slice(...d.hours).map((h) => h.feels)))}</dd></div><div><dt>{tr('Gusts', 'Ráfagas')}</dt><dd>{wind(d.g)}</dd></div><div><dt>UV</dt><dd>{Math.round(d.uv)}, {uvWord(d.uv).toLowerCase()}</dd></div><div><dt>{tr('Sun', 'Sol')}</dt><dd>{d.rise && d.set ? `${clock(d.rise, f.where.utc)} ${tr('to', 'a')} ${clock(d.set, f.where.utc)}` : ''}</dd></div></dl>{(i ? d.p : d.pLeft) >= 0.32 && <button type="button" class="pill" onClick={() => { dayPick.value = i ? d.date : null; tab.value = 'rain'; }}>{i ? tr(`More on ${weekday(d.date)}’s rain`, `Más sobre la lluvia del ${weekday(d.date)}`) : tr('More on today’s rain', 'Más sobre la lluvia de hoy')}</button>}</div>}</Fold>
         </li>); })}</ol></Panel>
     </>
   );

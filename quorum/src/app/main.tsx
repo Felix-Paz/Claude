@@ -1,12 +1,13 @@
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import './app.css';
-import { boot, busy, forecast, place, problem, sheet, snowOpen, still, tab, type Tab } from './store';
+import { boot, busy, forecast, place, planned, problem, sheet, snowOpen, still, tab, type Tab } from './store';
 import { APP, tr } from '../engine/words';
 import { Poster, WIDE } from './Poster';
 import { Days, Now, Rain } from './tabs';
 import { Ahead } from './ahead';
 import { Snow } from './snow';
+import { Dates } from './dates';
 import { About, Places, Settings, warmUp } from './sheets';
 import { Down, Gear, NavIcon } from './icons';
 import { cls } from './shared';
@@ -54,7 +55,7 @@ function App() {
       <main>{wide && nav}<div class="page" key={tab.value + p.id} style={{ '--dir': was.current.dir }}><V /></div>{problem.value && forecast.value && <p class="made">{problem.value}</p>}</main>
       {!wide && nav}
       <span class={cls('busy', busy.value && 'on')} role="status">{busy.value ? <span class="sr">{tr('Refreshing', 'Actualizando')}</span> : null}</span>
-      {sheet.value === 'places' && <Places />}{sheet.value === 'settings' && <Settings />}{sheet.value === 'about' && <About />}
+      {sheet.value === 'places' && <Places />}{sheet.value === 'settings' && <Settings />}{sheet.value === 'about' && <About />}{sheet.value === 'dates' && planned.value && <Dates />}
     </div>
   );
 }
