@@ -5,7 +5,7 @@ import type { Place } from '../engine/places';
 import { moon, sun } from '../engine/sun';
 import type { Pack, Band } from '../engine/snow';
 import { lightFor, themeOf, type Theme } from '../scene/theme';
-import { contrast, hex } from '../scene/color';
+import { contrast, css, hex, until } from '../scene/color';
 import { paintSky } from '../scene/sky';
 import type { Air, Stage } from '../scene/stage';
 import { clockNow, forecast, pack, peek, horizon, place, places, placeId, still, tab, winter, inSeason, slopes } from './store';
@@ -27,7 +27,7 @@ export function themeAt(p: Place, h: Hour): Theme { const s = sun((h.at + 1800) 
 
 /** The rest of the interface wears the colours of the hour. */
 export function wear(t: Theme) {
-  const s = document.documentElement.style; for (const [k, v] of Object.entries({ ground: t.ground, raise: t.raise, deep: t.deep, paper: t.paper, quiet: t.quiet, accent: t.accent, wet: t.wet, 'wet-soft': t.wetSoft, hot: t.hot, num: t.num, sky: t.sky[0], 'sky-mid': t.sky[1], 'sky-low': t.sky[2], top: contrast(hex(t.paper), hex(t.sky[0])) >= 3.4 ? t.paper : t.deep })) s.setProperty('--' + k, v);
+  const s = document.documentElement.style; for (const [k, v] of Object.entries({ ground: t.ground, raise: t.raise, deep: t.deep, paper: t.paper, quiet: t.quiet, accent: t.accent, wet: t.wet, 'wet-soft': t.wetSoft, hot: t.hot, num: t.num, sky: t.sky[0], brow: css(until(hex(t.sky[0]), hex('#ffffff'), 3.2)), 'sky-mid': t.sky[1], 'sky-low': t.sky[2], top: contrast(hex(t.paper), hex(t.sky[0])) >= 3.4 ? t.paper : t.deep })) s.setProperty('--' + k, v);
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.sky[0]);
 }
 

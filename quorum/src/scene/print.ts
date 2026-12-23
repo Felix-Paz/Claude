@@ -53,16 +53,18 @@ export function ink(role: Role, o: InkOpts = {}): THREE.Material {
       float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash21(i), hash21(i+vec2(1,0)), f.x), mix(hash21(i+vec2(0,1)), hash21(i+vec2(1,1)), f.x), f.y); }`)
       .replace('#include <opaque_fragment>', `
-      vec2 cell = floor(gl_FragCoord.xy / uPx); float n = hash21(cell);
+      // Even grain: a cell that differs from its neighbours. Plain noise clumps, and clumps look like dirt.
+      vec2 cell = floor(gl_FragCoord.xy / uPx); float n = hash21(cell) - 0.25 * (hash21(cell + vec2(1, 0)) + hash21(cell - vec2(1, 0)) + hash21(cell + vec2(0, 1)) + hash21(cell - vec2(0, 1))); n = 1.0 / (1.0 + exp(-5.3 * n));
       float L = dot(outgoingLight, vec3(0.3333)) + uFlash * 0.5 + ${(o.lift ?? 0).toFixed(3)};
       ${role === 'water' ? `{ // long horizontal strokes, tighter toward the horizon
         float d = length(cameraPosition.xz - vW.xz); float w = vnoise(vec2(vW.x * 0.55 + uTime * 0.16, vW.z * 2.6 + sin(uTime * 0.25) * 0.4)) * 0.6 + vnoise(vec2(vW.x * 1.3 - uTime * 0.1, vW.z * 6.0)) * 0.4; L += (w - 0.52) * 1.15; }` : ''}
-      float e = (n - 0.5) * 0.15;
+      // Dots belong where the light turns: round a tree, along the edge of a shadow. A flat wall or roof has one brightness, so it takes one ink.
+      float e = (n - 0.5) * min(0.15, fwidth(L) * uPx * 9.0);
       vec3 col = mix(uRamp[2], uRamp[1], step(uStep.x, L + e)); col = mix(col, uRamp[0], step(uStep.y, L + e));
       ${o.snow ? `{ float edge = uSnowLine + (vnoise(vW.xz * 0.9) - 0.5) * 2.2 + (1.0 - vN.y) * 1.6; float s = step(edge, vW.y + e * 1.5) * step(0.34, vN.y + e * 0.6);
         vec3 sc = mix(uSnow[2], uSnow[1], step(0.24, L + e)); sc = mix(sc, uSnow[0], step(0.5, L + e)); col = mix(col, sc, s); }` : ''}
       float hz = clamp((length(cameraPosition - vW) - uNear) / (uFar - uNear), 0.0, 1.0) * uFog * ${(o.haze ?? 1).toFixed(2)};
-      hz = floor(hz * 7.0 + n) / 7.0; col = mix(col, uHaze, hz);
+      hz = floor(hz * 20.0 + n) / 20.0; col = mix(col, uHaze, hz);
       ${role === 'cloud' ? '' : 'float sy = (gl_FragCoord.y + uY0) / uH; col = mix(col, uGround, step(0.5, 1.0 - smoothstep(uCut.x, uCut.y, sy) + (n - 0.5) * 0.85));'}
       gl_FragColor = vec4(col, 1.0);`);
   };

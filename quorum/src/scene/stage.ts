@@ -60,10 +60,11 @@ export class Stage {
   setAir(a: Air) { this.air = a; press.uWind.value = Math.min(1, a.gust / 95); press.uSnowLine.value = a.snowLine == null ? 999 : this.built?.snowLine?.(a.snowLine) ?? (a.snowLine < 40 ? -5 : 999); this.light(); this.weather(); this.kick(); }
   private lamps() { const on = (this.theme?.night ?? 0) > 0.5; glow.color.set(on ? 0xffd45a : this.theme ? new THREE.Color().setRGB(...this.theme.ramps.metal[2]).getHex() : 0x333333); this.built?.lamps?.forEach((l, i) => { if (i) l.visible = on; }); }
   private light() {
-    const a = this.air, night = a.alt < -4, el = ((night ? 38 : Math.max(16, Math.min(62, a.alt))) * Math.PI) / 180, az = (a.az * Math.PI) / 180; let x = night ? -0.75 : -Math.sin(az), z = night ? 0.66 : Math.cos(az); if (Math.abs(x) < 0.45) x = x < 0 ? -0.45 : 0.45; z = Math.max(0.25, z); const l = Math.hypot(x, z);
-    this.sun.position.set((x / l) * Math.cos(el) * 50, 1 + Math.sin(el) * 50, (z / l) * Math.cos(el) * 50 - 8); const soft = Math.max(a.cloud > 85 ? 0.55 : 0, a.fog, this.theme?.id === 'rain' ? 0.5 : 0); this.sun.intensity = Math.PI * (1.02 - soft * 0.4); this.amb.intensity = Math.PI * (0.13 + soft * 0.24); // Keep flat façades clear of the ink seams, or whole walls turn to speckle.
-    const face = (Math.cos(el) * z) / l * (this.sun.intensity / Math.PI) + this.amb.intensity / Math.PI, seam = (v: number) => { const t = v < 0.4 ? 0.25 : 0.56; return Math.abs(face - t) < 0.1 ? face - 0.1 : t; };
-    press.uStep.value.set(Math.max(0.16, seam(0)), Math.max(0.4, seam(1))); this.renderer.shadowMap.needsUpdate = true;
+    const a = this.air, night = a.alt < -4, el = ((night ? 38 : Math.max(16, Math.min(62, a.alt))) * Math.PI) / 180, az = (a.az * Math.PI) / 180; let x = night ? -0.75 : -Math.sin(az), z = night ? 0.66 : Math.cos(az); if (Math.abs(x) < 0.45) x = x < 0 ? -0.45 : 0.45; z = Math.max(0.5, z); const l = Math.hypot(x, z); // the side we look at always catches some light
+    this.sun.position.set((x / l) * Math.cos(el) * 50, 1 + Math.sin(el) * 50, (z / l) * Math.cos(el) * 50 - 8);
+    const soft = Math.max(a.cloud > 85 ? 0.55 : 0, a.fog, this.theme?.id === 'rain' ? 0.5 : 0), beam = 1.02 - soft * 0.4, shade = 0.13 + soft * 0.24; this.sun.intensity = Math.PI * beam; this.amb.intensity = Math.PI * shade;
+    // Only what lies in shadow, or faces away, is printed in the darkest ink. The front of a house never is.
+    const front = (beam * Math.cos(el) * z) / l + shade; press.uStep.value.set(Math.min(shade + 0.12, Math.max(shade + 0.06, front - 0.06)), 0.56); this.renderer.shadowMap.needsUpdate = true;
   }
   private weather() {
     const a = this.air, u = this.rain.material.uniforms, wet = a.mm > 0.02; this.rain.visible = wet; this.rain.geometry.instanceCount = Math.round(Math.min(1, 0.12 + Math.sqrt(a.mm) * 0.32) * 1100);
@@ -77,7 +78,7 @@ export class Stage {
     const c = this.cam, asp = this.W / this.H, w = asp > 0.82; c.aspect = asp; c.fov = w ? 42 : 46;
     c.position.set(this.look.x * 1.1 + Math.sin(this.t * 0.09) * 0.25 + (this.built?.camera?.x ?? 0), 1.75 + this.look.y * 0.4 + (this.built?.camera?.y ?? 0), 24.5); c.lookAt(this.look.x * 0.2 + (this.built?.camera?.x ?? 0), (w ? 2.1 : 2.35) + (this.built?.camera?.look ?? 0), 0);
     if (this.crop < 1) c.setViewOffset(this.W, this.H, 0, 0, this.W, this.H * this.crop); else c.clearViewOffset(); c.updateProjectionMatrix();
-    press.uCut.value.set(w ? 0.3 : 0.325, w ? 0.4 : 0.415);
+    press.uCut.value.set(w ? 0.3 : 0.325, w ? 0.37 : 0.378);
   }
   private frame = (now: number) => {
     this.raf = 0; const dt = Math.min(0.06, (now - this.last) / 1000 || 0.016); this.change(dt); const busy = stepTheme(dt) || !!this.swap; const calm = !busy && this.air.mm < 0.02 && this.air.gust < 45; // a calm scene doesn't need sixty frames
